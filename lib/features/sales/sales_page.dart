@@ -42,6 +42,12 @@ class SalesPageState extends State<SalesPage> {
         query: _searchController.text,
       );
 
+  Future<void> newSale() => _newSale();
+
+  Future<void> showZReport() => _showZReport();
+
+  void sendAll() => _sendAll();
+
   Future<void> _newSale() async {
     final sale = await showDialog<Sale>(
       context: context,
@@ -443,13 +449,6 @@ class SalesPageState extends State<SalesPage> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
     );
-    final filledStyle = FilledButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      minimumSize: const Size(0, 44),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-    );
 
     final actions = <Widget>[
       OutlinedButton.icon(
@@ -472,12 +471,6 @@ class SalesPageState extends State<SalesPage> {
         ),
         icon: const Icon(Icons.note_add_outlined, size: 17),
         label: const Text('Debit Note'),
-      ),
-      FilledButton.icon(
-        style: filledStyle,
-        onPressed: _newSale,
-        icon: const Icon(Icons.add_rounded, size: 17),
-        label: const Text('New'),
       ),
       OutlinedButton.icon(
         style: outlinedStyle,
@@ -538,37 +531,29 @@ class SalesPageState extends State<SalesPage> {
                   ],
                 ],
               );
-              final buttons = Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: actions,
-              );
-              if (constraints.maxWidth >= 900 && sale.isCreditNote == false) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+              if (constraints.maxWidth < 680) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: title),
-                    const SizedBox(width: 12),
-                    buttons,
+                    title,
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: actions),
                   ],
                 );
               }
-              if (constraints.maxWidth >= 1040) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(child: title),
-                    const SizedBox(width: 12),
-                    buttons,
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   title,
-                  const SizedBox(height: 12),
-                  buttons,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.end,
+                      children: actions,
+                    ),
+                  ),
                 ],
               );
             },
@@ -602,7 +587,6 @@ class SalesPageState extends State<SalesPage> {
         .toList();
     final totalTax = invoices.fold<double>(0, (sum, s) => sum + s.totTaxAmt);
     final totalSales = invoices.fold<double>(0, (sum, s) => sum + s.totAmt);
-    final pending = filtered.where((s) => !s.sent).length;
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(compact ? 16 : 24),
@@ -680,28 +664,6 @@ class SalesPageState extends State<SalesPage> {
                   onPressed: () => setState(() {}),
                   icon: const Icon(Icons.search_rounded, size: 18),
                   label: const Text('Search'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _showZReport,
-                  icon: const Icon(Icons.summarize_outlined, size: 18),
-                  label: const Text('Z Report'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: exportSalesReport,
-                  icon: const Icon(Icons.table_chart_outlined, size: 18),
-                  label: const Text('Sales Rpt'),
-                ),
-                Tooltip(
-                  message: pending == 0
-                      ? 'All receipts in view are already sent to RRA'
-                      : '$pending receipt(s) awaiting submission to RRA',
-                  child: OutlinedButton.icon(
-                    onPressed: _sendAll,
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                    label: Text(
-                      pending == 0 ? 'Send to RRA' : 'Send to RRA ($pending)',
-                    ),
-                  ),
                 ),
               ],
             ),

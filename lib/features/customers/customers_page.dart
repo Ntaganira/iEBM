@@ -11,11 +11,13 @@ class CustomersPage extends StatefulWidget {
   const CustomersPage({super.key});
 
   @override
-  State<CustomersPage> createState() => _CustomersPageState();
+  State<CustomersPage> createState() => CustomersPageState();
 }
 
-class _CustomersPageState extends State<CustomersPage> {
+class CustomersPageState extends State<CustomersPage> {
   final TextEditingController _searchController = TextEditingController();
+
+  Future<void> openNewCustomer() => _openCustomerDialog(null);
 
   @override
   void dispose() {
@@ -97,12 +99,6 @@ class _CustomersPageState extends State<CustomersPage> {
                     dense: true,
                   ),
                 ],
-                const SizedBox(width: 12),
-                FilledButton.icon(
-                  onPressed: () => _openCustomerDialog(null),
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                  label: const Text('New Customer'),
-                ),
               ],
             ),
           ),

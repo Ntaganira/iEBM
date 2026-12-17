@@ -16,10 +16,12 @@ class UsersPage extends StatefulWidget {
   const UsersPage({super.key});
 
   @override
-  State<UsersPage> createState() => _UsersPageState();
+  State<UsersPage> createState() => UsersPageState();
 }
 
-class _UsersPageState extends State<UsersPage> {
+class UsersPageState extends State<UsersPage> {
+  Future<void> openNewUser() => _openUserDialog(null);
+
   Future<void> _openUserDialog(AppUser? user) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -77,10 +79,10 @@ class _UsersPageState extends State<UsersPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                FilledButton.icon(
-                  onPressed: () => _openUserDialog(null),
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                  label: const Text('New User'),
+                PillBadge(
+                  label: '${store.users.length} user${store.users.length == 1 ? '' : 's'}',
+                  tone: PillTone.neutral,
+                  dense: true,
                 ),
               ],
             ),
@@ -808,12 +810,20 @@ class CodesPage extends StatefulWidget {
   const CodesPage({super.key});
 
   @override
-  State<CodesPage> createState() => _CodesPageState();
+  State<CodesPage> createState() => CodesPageState();
 }
 
-class _CodesPageState extends State<CodesPage> {
+class CodesPageState extends State<CodesPage> {
   String _cls = 'All';
   final TextEditingController _searchController = TextEditingController();
+
+  void syncCodes() {
+    final store = StoreScope.of(context);
+    showAppSnack(
+      context,
+      'Code list is up to date (${store.codes.length} codes from the last sync).',
+    );
+  }
 
   @override
   void dispose() {
@@ -881,14 +891,6 @@ class _CodesPageState extends State<CodesPage> {
                   label: '${filtered.length} of ${store.codes.length} codes',
                   tone: PillTone.neutral,
                   dense: true,
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => showAppSnack(
-                    context,
-                    'Code list is up to date (${store.codes.length} codes from the last sync).',
-                  ),
-                  icon: const Icon(Icons.sync_rounded, size: 18),
-                  label: const Text('Sync Codes'),
                 ),
               ],
             ),

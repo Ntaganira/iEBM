@@ -23,8 +23,17 @@ PillTone _statusTone(String status) {
 // -----------------------------------------------------------------------------
 
 /// Supplier invoices accepted from the RRA VSDC purchase ledger.
-class PurchasesPage extends StatelessWidget {
+class PurchasesPage extends StatefulWidget {
   const PurchasesPage({super.key});
+
+  @override
+  State<PurchasesPage> createState() => PurchasesPageState();
+}
+
+class PurchasesPageState extends State<PurchasesPage> {
+  void syncPurchases() {
+    showAppSnack(context, 'Purchase list is up to date with VSDC.');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -90,23 +99,6 @@ class PurchasesPage extends StatelessWidget {
                         label: '${store.purchases.length}',
                         tone: PillTone.neutral,
                         dense: true,
-                      ),
-                      const Spacer(),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          textStyle: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        onPressed: () => showAppSnack(
-                          context,
-                          'Purchase list is up to date with VSDC.',
-                        ),
-                        icon: const Icon(Icons.sync_rounded, size: 17),
-                        label: const Text('Sync Purchases'),
                       ),
                     ],
                   ),

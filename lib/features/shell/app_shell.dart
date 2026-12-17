@@ -27,6 +27,11 @@ class _AppShellState extends State<AppShell> {
   bool _envExpanded = true;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<SalesPageState> _salesKey = GlobalKey<SalesPageState>();
+  final GlobalKey<ItemsPageState> _itemsKey = GlobalKey<ItemsPageState>();
+  final GlobalKey<CustomersPageState> _customersKey = GlobalKey<CustomersPageState>();
+  final GlobalKey<UsersPageState> _usersKey = GlobalKey<UsersPageState>();
+  final GlobalKey<CodesPageState> _codesKey = GlobalKey<CodesPageState>();
+  final GlobalKey<PurchasesPageState> _purchasesKey = GlobalKey<PurchasesPageState>();
 
   void _go(AppSection section) {
     setState(() {
@@ -40,17 +45,17 @@ class _AppShellState extends State<AppShell> {
         AppSection.dashboard => DashboardPage(
             onOpenSales: () => _go(AppSection.sales),
           ),
-        AppSection.users => const UsersPage(),
+        AppSection.users => UsersPage(key: _usersKey),
         AppSection.changePassword => const ChangePasswordPage(),
         AppSection.settings => const SettingsPage(),
-        AppSection.codes => const CodesPage(),
-        AppSection.items => const ItemsPage(),
-        AppSection.customers => const CustomersPage(),
+        AppSection.codes => CodesPage(key: _codesKey),
+        AppSection.items => ItemsPage(key: _itemsKey),
+        AppSection.customers => CustomersPage(key: _customersKey),
         AppSection.sales => SalesPage(
             key: _salesKey,
             onBack: () => _go(AppSection.dashboard),
           ),
-        AppSection.purchases => const PurchasesPage(),
+        AppSection.purchases => PurchasesPage(key: _purchasesKey),
         AppSection.imports => const ImportsPage(),
         AppSection.stock => const StockPage(),
       };
@@ -66,41 +71,96 @@ class _AppShellState extends State<AppShell> {
       onToggleEnv: () => setState(() => _envExpanded = !_envExpanded),
     );
 
-    final compactOutlined = Theme.of(context).outlinedButtonTheme.style?.copyWith(
-          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    final store = StoreScope.of(context);
+    final pendingSales = store.sales.where((s) => !s.sent).length;
+    final topActions = switch (_section) {
+      AppSection.dashboard ||
+      AppSection.changePassword ||
+      AppSection.settings ||
+      AppSection.imports ||
+      AppSection.stock =>
+        const <TopBarAction>[],
+      AppSection.users => [
+          TopBarAction(
+            icon: Icons.person_add_alt_1_rounded,
+            label: 'New User',
+            style: TopBarActionStyle.filled,
+            onPressed: () => _usersKey.currentState?.openNewUser(),
           ),
-        );
-    final compactText = Theme.of(context).textButtonTheme.style?.copyWith(
-          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        ],
+      AppSection.items => [
+          TopBarAction(
+            icon: Icons.add_rounded,
+            label: 'New Item',
+            style: TopBarActionStyle.filled,
+            onPressed: () => _itemsKey.currentState?.openNewItem(),
           ),
-        );
-
-    final topActions = _section == AppSection.sales
-        ? <Widget>[
-            OutlinedButton.icon(
-              style: compactOutlined,
-              onPressed: () => _salesKey.currentState?.exportVatReport(),
-              icon: const Icon(Icons.download_rounded, size: 17),
-              label: const Text('Export VAT'),
-            ),
-            OutlinedButton.icon(
-              style: compactOutlined,
-              onPressed: () => _salesKey.currentState?.exportSalesReport(),
-              icon: const Icon(Icons.download_rounded, size: 17),
-              label: const Text('Export'),
-            ),
-            TextButton.icon(
-              style: compactText,
-              onPressed: () => _go(AppSection.dashboard),
-              icon: const Icon(Icons.undo_rounded, size: 17),
-              label: const Text('Back'),
-            ),
-          ]
-        : const <Widget>[];
+        ],
+      AppSection.customers => [
+          TopBarAction(
+            icon: Icons.person_add_alt_1_rounded,
+            label: 'New Customer',
+            style: TopBarActionStyle.filled,
+            onPressed: () => _customersKey.currentState?.openNewCustomer(),
+          ),
+        ],
+      AppSection.codes => [
+          TopBarAction(
+            icon: Icons.sync_rounded,
+            label: 'Sync Codes',
+            onPressed: () => _codesKey.currentState?.syncCodes(),
+          ),
+        ],
+      AppSection.purchases => [
+          TopBarAction(
+            icon: Icons.sync_rounded,
+            label: 'Sync Purchases',
+            onPressed: () => _purchasesKey.currentState?.syncPurchases(),
+          ),
+        ],
+      AppSection.sales => [
+          TopBarAction(
+            icon: Icons.add_rounded,
+            label: 'New Sale',
+            style: TopBarActionStyle.filled,
+            onPressed: () => _salesKey.currentState?.newSale(),
+          ),
+          TopBarAction(
+            icon: Icons.cloud_upload_outlined,
+            label: 'Send to RRA',
+            tooltip: pendingSales == 0
+                ? 'All receipts are already sent to RRA'
+                : '$pendingSales receipt(s) awaiting submission to RRA',
+            onPressed: () => _salesKey.currentState?.sendAll(),
+          ),
+          TopBarAction(
+            icon: Icons.summarize_outlined,
+            label: 'Z Report',
+            onPressed: () => _salesKey.currentState?.showZReport(),
+          ),
+          TopBarAction(
+            icon: Icons.table_chart_outlined,
+            label: 'Sales Rpt',
+            onPressed: () => _salesKey.currentState?.exportSalesReport(),
+          ),
+          TopBarAction(
+            icon: Icons.download_rounded,
+            label: 'Export VAT',
+            onPressed: () => _salesKey.currentState?.exportVatReport(),
+          ),
+          TopBarAction(
+            icon: Icons.download_rounded,
+            label: 'Export',
+            onPressed: () => _salesKey.currentState?.exportSalesReport(),
+          ),
+          TopBarAction(
+            icon: Icons.undo_rounded,
+            label: 'Back',
+            style: TopBarActionStyle.text,
+            onPressed: () => _go(AppSection.dashboard),
+          ),
+        ],
+    };
 
     return Scaffold(
       key: _scaffoldKey,
@@ -534,6 +594,27 @@ class _SubNavTile extends StatelessWidget {
   }
 }
 
+enum TopBarActionStyle { filled, outlined, text }
+
+/// Page-level action rendered in the top navigation bar. All modules use this
+/// single pattern (primary = filled, secondary = outlined, navigation = text);
+/// when space runs out the actions collapse into an overflow menu.
+class TopBarAction {
+  const TopBarAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.style = TopBarActionStyle.outlined,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final TopBarActionStyle style;
+  final String? tooltip;
+}
+
 class _TopBar extends StatefulWidget {
   const _TopBar({
     required this.title,
@@ -547,7 +628,7 @@ class _TopBar extends StatefulWidget {
   final String breadcrumb;
   final bool showMenuButton;
   final VoidCallback onMenu;
-  final List<Widget> actions;
+  final List<TopBarAction> actions;
 
   @override
   State<_TopBar> createState() => _TopBarState();
@@ -572,90 +653,202 @@ class _TopBarState extends State<_TopBar> {
     super.dispose();
   }
 
+  Widget _buildAction(BuildContext context, TopBarAction action) {
+    final theme = Theme.of(context);
+    final icon = Icon(action.icon, size: 17);
+    final label = Text(action.label);
+    final button = switch (action.style) {
+      TopBarActionStyle.filled => FilledButton.icon(
+          style: theme.filledButtonTheme.style?.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+          ),
+          onPressed: action.onPressed,
+          icon: icon,
+          label: label,
+        ),
+      TopBarActionStyle.outlined => OutlinedButton.icon(
+          style: theme.outlinedButtonTheme.style?.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+          ),
+          onPressed: action.onPressed,
+          icon: icon,
+          label: label,
+        ),
+      TopBarActionStyle.text => TextButton.icon(
+          style: theme.textButtonTheme.style?.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+          ),
+          onPressed: action.onPressed,
+          icon: icon,
+          label: label,
+        ),
+    };
+    if (action.tooltip == null) return button;
+    return Tooltip(message: action.tooltip!, child: button);
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final showActions = widget.actions.isNotEmpty && width >= 900;
+    final horizontal = width < 600 ? 10.0 : 24.0;
     return Container(
       height: 76,
-      padding: EdgeInsets.symmetric(horizontal: width < 600 ? 10 : 24),
+      padding: EdgeInsets.symmetric(horizontal: horizontal),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
-      child: Row(
-        children: [
-          if (widget.showMenuButton)
-            IconButton(
-              tooltip: 'Menu',
-              onPressed: widget.onMenu,
-              icon: const Icon(Icons.menu_rounded, color: AppColors.navy),
-            ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  widget.breadcrumb,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.muted,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final menuWidth = widget.showMenuButton ? 48.0 : 0.0;
+          final available = constraints.maxWidth - menuWidth;
+          final actionsWidth = widget.actions.fold<double>(
+                0,
+                (sum, action) => sum + action.label.length * 7.0 + 50,
+              ) +
+              (widget.actions.length > 1 ? (widget.actions.length - 1) * 8 : 0);
+          final inlineActions =
+              widget.actions.isNotEmpty && available >= actionsWidth + 200;
+          final showOverflow = widget.actions.isNotEmpty && !inlineActions;
+
+          return Row(
+            children: [
+              if (widget.showMenuButton)
+                IconButton(
+                  tooltip: 'Menu',
+                  onPressed: widget.onMenu,
+                  icon: const Icon(Icons.menu_rounded, color: AppColors.navy),
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      widget.breadcrumb,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navy,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (inlineActions) ...[
+                const SizedBox(width: 12),
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final action in widget.actions)
+                      _buildAction(context, action),
+                  ],
+                ),
+              ] else if (showOverflow) ...[
+                const SizedBox(width: 12),
+                PopupMenuButton<TopBarAction>(
+                  tooltip: 'Page actions',
+                  onSelected: (action) => action.onPressed?.call(),
+                  itemBuilder: (menuContext) => [
+                    for (final action in widget.actions)
+                      PopupMenuItem<TopBarAction>(
+                        value: action,
+                        enabled: action.onPressed != null,
+                        height: 42,
+                        child: Row(
+                          children: [
+                            Icon(action.icon, size: 18, color: AppColors.navy),
+                            const SizedBox(width: 10),
+                            Text(
+                              action.label,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navy,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF5F7FA),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.more_horiz_rounded, size: 19, color: AppColors.navy),
+                        SizedBox(width: 4),
+                        Text(
+                          'Actions',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  widget.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navy,
-                    letterSpacing: -0.4,
+              ] else ...[
+                const SizedBox(width: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF5F7FA),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.schedule_rounded, size: 15, color: AppColors.muted),
+                      const SizedBox(width: 8),
+                      Text(
+                        formatClock(_now),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.text,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-          if (showActions) ...[
-            const SizedBox(width: 12),
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: widget.actions,
-            ),
-          ] else ...[
-            const SizedBox(width: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5F7FA),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.schedule_rounded, size: 15, color: AppColors.muted),
-                  const SizedBox(width: 8),
-                  Text(
-                    formatClock(_now),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.text,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
+            ],
+          );
+        },
       ),
     );
   }

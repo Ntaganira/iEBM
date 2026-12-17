@@ -18,11 +18,13 @@ class ItemsPage extends StatefulWidget {
   const ItemsPage({super.key});
 
   @override
-  State<ItemsPage> createState() => _ItemsPageState();
+  State<ItemsPage> createState() => ItemsPageState();
 }
 
-class _ItemsPageState extends State<ItemsPage> {
+class ItemsPageState extends State<ItemsPage> {
   final TextEditingController _searchController = TextEditingController();
+
+  Future<void> openNewItem() => _openItemDialog(null);
 
   @override
   void dispose() {
@@ -94,12 +96,6 @@ class _ItemsPageState extends State<ItemsPage> {
                     dense: true,
                   ),
                 ],
-                const SizedBox(width: 12),
-                FilledButton.icon(
-                  onPressed: () => _openItemDialog(null),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('New Item'),
-                ),
               ],
             ),
           ),
