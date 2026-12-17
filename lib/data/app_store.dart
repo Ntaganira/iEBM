@@ -1,0 +1,647 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/utils/formatters.dart';
+import '../core/utils/tax_engine.dart';
+import '../models/models.dart';
+import 'demo_seed.dart';
+
+/// Application store: session, taxpayer settings, master data, sales ledger
+/// and local persistence. The online VSDC upload queue lands behind the same
+/// repository surface in the next phase.
+class AppStore extends ChangeNotifier {
+  AppStore._(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static const _kSession = 'iebm.session.userId';
+  static const _kSettings = 'iebm.settings';
+  static const _kUsers = 'iebm.users';
+  static const _kItems = 'iebm.items';
+  static const _kCustomers = 'iebm.customers';
+  static const _kSales = 'iebm.sales';
+
+  static const List<String> statusFilters = [
+    'All',
+    'Approved',
+    'Pending',
+    'Credit Note',
+    'Canceled',
+  ];
+
+  DeviceSettings settings = DemoSeed.settings();
+  List<AppUser> users = [];
+  List<Item> items = [];
+  List<Customer> customers = [];
+  List<Sale> sales = [];
+  AppUser? currentUser;
+
+  final List<Purchase> purchases = DemoSeed.purchases();
+  final List<ImportItem> imports = DemoSeed.imports();
+  final List<CodeEntry> codes = DemoSeed.codes();
+
+  static Future<AppStore> bootstrap() async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = AppStore._(prefs);
+    store._load();
+    return store;
+  }
+
+  void _load() {
+    settings = _readMap(_kSettings, DeviceSettings.fromJson) ?? DemoSeed.settings();
+    users = _readList(_kUsers, AppUser.fromJson) ?? DemoSeed.users();
+    items = _readList(_kItems, Item.fromJson) ?? DemoSeed.items();
+    customers = _readList(_kCustomers, Customer.fromJson) ?? DemoSeed.customers();
+    final storedSales = _readList(_kSales, Sale.fromJson);
+    if (storedSales != null) {
+      sales = storedSales;
+    } else {
+      _seedDemoSales();
+    }
+    final sessionId = _prefs.getString(_kSession);
+    if (sessionId != null) {
+      for (final user in users) {
+        if (user.userId == sessionId) {
+          currentUser = user;
+          break;
+        }
+      }
+    }
+  }
+
+  void _seedDemoSales() {
+    if (customers.isEmpty || items.isEmpty) return;
+    Customer customer(String custNo) => customers.firstWhere(
+          (c) => c.custNo == custNo,
+          orElse: () => customers.first,
+        );
+    Item item(String code) => items.firstWhere(
+          (i) => i.itemCd == code,
+          orElse: () => items.first,
+        );
+
+    final first = createSale(
+      customer: customer('2'),
+      drafts: [
+        SaleDraft(item: item('RW1010101000001'), qty: 2),
+        SaleDraft(item: item('RW1010102000001'), qty: 3),
+      ],
+      pmtTyCd: '01',
+      remark: 'Counter sale',
+    );
+    first.sent = true;
+    first.sentDt = nowStamp();
+    first.salesSttsCd = '02';
+    first.cfmDt = first.regDt;
+
+    createSale(
+      customer: customer('1'),
+      drafts: [
+        SaleDraft(item: item('RW1010105000001'), qty: 1),
+        SaleDraft(item: item('RW1010104000001'), qty: 2),
+      ],
+      pmtTyCd: '01',
+      remark: 'Pending VSDC submission',
+    );
+
+    settings = settings.copyWith(lastRcptNo: sales.length);
+    _saveSettings();
+    _saveSales();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Persistence
+  // ---------------------------------------------------------------------------
+
+  void _saveSettings() => _prefs.setString(_kSettings, jsonEncode(settings.toJson()));
+  void _saveUsers() =>
+      _prefs.setString(_kUsers, jsonEncode(users.map((e) => e.toJson()).toList()));
+  void _saveItems() =>
+      _prefs.setString(_kItems, jsonEncode(items.map((e) => e.toJson()).toList()));
+  void _saveCustomers() => _prefs.setString(
+      _kCustomers, jsonEncode(customers.map((e) => e.toJson()).toList()));
+  void _saveSales() =>
+      _prefs.setString(_kSales, jsonEncode(sales.map((e) => e.toJson()).toList()));
+
+  Map<String, dynamic>? _readRawMap(String key) {
+    final raw = _prefs.getString(key);
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  T? _readMap<T>(String key, T Function(Map<String, dynamic>) fromJson) {
+    final raw = _readRawMap(key);
+    return raw == null ? null : fromJson(raw);
+  }
+
+  List<T>? _readList<T>(String key, T Function(Map<String, dynamic>) fromJson) {
+    final raw = _prefs.getString(key);
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      return decoded
+          .whereType<Map>()
+          .map((e) => fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Session
+  // ---------------------------------------------------------------------------
+
+  String? login(String userId, String password) {
+    final id = userId.trim();
+    if (id.isEmpty) return 'Please enter your User ID.';
+    if (password.isEmpty) return 'Please enter your password.';
+    AppUser? match;
+    for (final user in users) {
+      if (user.userId.toLowerCase() == id.toLowerCase()) {
+        match = user;
+        break;
+      }
+    }
+    if (match == null) return 'Unknown user ID. Check your credentials and try again.';
+    if (!match.useYn) return 'This user is disabled. Contact the administrator.';
+    if (match.pwd != password) return 'Incorrect password. Please try again.';
+    currentUser = match;
+    _prefs.setString(_kSession, match.userId);
+    notifyListeners();
+    return null;
+  }
+
+  void logout() {
+    currentUser = null;
+    _prefs.remove(_kSession);
+    notifyListeners();
+  }
+
+  String? changePassword(String currentPwd, String newPwd) {
+    final user = currentUser;
+    if (user == null) return 'No signed-in user.';
+    if (user.pwd != currentPwd) return 'Current password is incorrect.';
+    if (newPwd.length < 4) return 'New password must be at least 4 characters.';
+    if (newPwd == currentPwd) {
+      return 'New password must be different from the current password.';
+    }
+    user.pwd = newPwd;
+    _saveUsers();
+    notifyListeners();
+    return null;
+  }
+
+  void updateSettings(DeviceSettings updated) {
+    settings = updated;
+    _saveSettings();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sales
+  // ---------------------------------------------------------------------------
+
+  Sale? saleByInvc(int? invcNo) {
+    if (invcNo == null) return null;
+    for (final sale in sales) {
+      if (sale.invcNo == invcNo) return sale;
+    }
+    return null;
+  }
+
+  Sale _buildSale({
+    required Customer customer,
+    required List<SaleDraft> drafts,
+    required String pmtTyCd,
+    required int invcNo,
+    String remark = '',
+    String rcptTyCd = 'S',
+    int orgInvcNo = 0,
+  }) {
+    final now = nowStamp();
+    final taxLines = <({String taxType, TaxLine line})>[];
+    final saleItems = <SaleItem>[];
+    var seq = 0;
+    for (final draft in drafts) {
+      final line = draft.line;
+      seq += 1;
+      saleItems.add(SaleItem(
+        itemSeq: seq,
+        itemCd: draft.item.itemCd,
+        itemNm: draft.item.itemNm,
+        itemClsCd: draft.item.itemClsCd,
+        bcd: draft.item.bcd,
+        pkgUnitCd: draft.item.pkgUnitCd,
+        pkg: 0,
+        qtyUnitCd: draft.item.qtyUnitCd,
+        qty: draft.qty,
+        prc: draft.item.dftPrc,
+        splyAmt: line.splyAmt,
+        dcRt: draft.discountRate,
+        dcAmt: line.dcAmt,
+        taxTyCd: TaxEngine.normalizeTaxType(draft.item.taxTyCd),
+        ttCatCd: draft.item.ttCatCd,
+        taxblAmt: line.taxblAmt,
+        taxAmt: line.taxAmt,
+        totAmt: line.totAmt,
+      ));
+      taxLines.add((taxType: draft.item.taxTyCd, line: line));
+    }
+    final summary = TaxEngine.summarize(taxLines);
+    return Sale(
+      tin: settings.tin,
+      bhfId: settings.bhfId,
+      invcNo: invcNo,
+      orgInvcNo: orgInvcNo,
+      custTin: customer.custTin,
+      custNm: customer.custNm,
+      custBhfId: customer.custBhfId,
+      salesTyCd: 'N',
+      rcptTyCd: rcptTyCd,
+      pmtTyCd: pmtTyCd,
+      salesSttsCd: '01',
+      salesDt: todayStamp(),
+      cfmDt: now,
+      regDt: now,
+      remark: remark,
+      totItemCnt: saleItems.length,
+      taxblAmtA: summary.buckets['A']!.taxable,
+      taxblAmtB: summary.buckets['B']!.taxable,
+      taxblAmtC: summary.buckets['C']!.taxable,
+      taxblAmtD: summary.buckets['D']!.taxable,
+      taxAmtA: summary.buckets['A']!.tax,
+      taxAmtB: summary.buckets['B']!.tax,
+      taxAmtC: summary.buckets['C']!.tax,
+      taxAmtD: summary.buckets['D']!.tax,
+      totTaxblAmt: summary.totTaxblAmt,
+      totTaxAmt: summary.totTaxAmt,
+      totAmt: summary.totAmt,
+      sent: false,
+      items: saleItems,
+    );
+  }
+
+  void _adjustStock(String itemCd, double delta) {
+    for (final item in items) {
+      if (item.itemCd == itemCd) {
+        final next = item.stock + delta;
+        item.stock = next < 0 ? 0 : next;
+        return;
+      }
+    }
+  }
+
+  Sale createSale({
+    required Customer customer,
+    required List<SaleDraft> drafts,
+    String pmtTyCd = '01',
+    String remark = '',
+  }) {
+    final invcNo = settings.lastSaleInvcNo + 1;
+    settings = settings.copyWith(lastSaleInvcNo: invcNo);
+    final sale = _buildSale(
+      customer: customer,
+      drafts: drafts,
+      pmtTyCd: pmtTyCd,
+      remark: remark,
+      invcNo: invcNo,
+    );
+    for (final draft in drafts) {
+      _adjustStock(draft.item.itemCd, -draft.qty);
+    }
+    sales.insert(0, sale);
+    _saveSettings();
+    _saveItems();
+    _saveSales();
+    notifyListeners();
+    return sale;
+  }
+
+  /// Creates a refund credit note (`RCPT_TY_CD = R`) referencing [originalInvcNo].
+  /// When [quantities] is null the whole invoice is credited; otherwise the map
+  /// of `itemCd -> qty` selects a partial credit note.
+  Sale? issueCreditNote(int originalInvcNo, {Map<String, double>? quantities}) {
+    final original = saleByInvc(originalInvcNo);
+    if (original == null || original.isCreditNote || original.isCanceled) return null;
+    final drafts = <SaleDraft>[];
+    for (final line in original.items) {
+      final requested = quantities == null
+          ? line.qty
+          : (quantities[line.itemCd] ?? 0);
+      final qty = requested.clamp(0.0, line.qty).toDouble();
+      if (qty <= 0) continue;
+      Item source;
+      try {
+        source = items.firstWhere((i) => i.itemCd == line.itemCd);
+      } catch (_) {
+        source = Item(
+          itemCd: line.itemCd,
+          itemNm: line.itemNm,
+          itemClsCd: line.itemClsCd,
+          taxTyCd: line.taxTyCd,
+          dftPrc: line.prc,
+        );
+      }
+      drafts.add(SaleDraft(item: source, qty: qty, discountRate: line.dcRt));
+    }
+    if (drafts.isEmpty) return null;
+
+    final isFull = drafts.length == original.items.length &&
+        drafts.every((d) {
+          for (final line in original.items) {
+            if (line.itemCd == d.item.itemCd && (line.qty - d.qty).abs() < 0.0001) {
+              return true;
+            }
+          }
+          return false;
+        });
+
+    final invcNo = settings.lastSaleInvcNo + 1;
+    settings = settings.copyWith(lastSaleInvcNo: invcNo);
+    final customer = Customer(
+      custNo: '0',
+      custTin: original.custTin,
+      custNm: original.custNm,
+    );
+    final credit = _buildSale(
+      customer: customer,
+      drafts: drafts,
+      pmtTyCd: original.pmtTyCd,
+      remark: 'Credit note for invoice #$originalInvcNo',
+      invcNo: invcNo,
+      rcptTyCd: 'R',
+      orgInvcNo: originalInvcNo,
+    );
+    credit.salesSttsCd = '05';
+    credit.rfdDt = nowStamp();
+    if (isFull) original.salesSttsCd = '05';
+    for (final draft in drafts) {
+      _adjustStock(draft.item.itemCd, draft.qty);
+    }
+    sales.insert(0, credit);
+    _saveSettings();
+    _saveItems();
+    _saveSales();
+    notifyListeners();
+    return credit;
+  }
+
+  /// Simulates the VSDC submission of unsent receipts. Marks invoices as sent
+  /// and moves pending sales to the approved (02) status.
+  int sendToRra({int? invcNo}) {
+    final stamp = nowStamp();
+    var count = 0;
+    for (final sale in sales) {
+      if (invcNo != null && sale.invcNo != invcNo) continue;
+      if (sale.sent) continue;
+      sale.sent = true;
+      sale.sentDt = stamp;
+      if (sale.salesSttsCd == '01') sale.salesSttsCd = '02';
+      count += 1;
+    }
+    if (count > 0) {
+      _saveSales();
+      notifyListeners();
+    }
+    return count;
+  }
+
+  bool modifySale(
+    int invcNo, {
+    required Customer customer,
+    required String pmtTyCd,
+    required String remark,
+  }) {
+    final sale = saleByInvc(invcNo);
+    if (sale == null || sale.sent) return false;
+    sale.custTin = customer.custTin;
+    sale.custNm = customer.custNm;
+    sale.custBhfId = customer.custBhfId;
+    sale.pmtTyCd = pmtTyCd;
+    sale.remark = remark;
+    _saveSales();
+    notifyListeners();
+    return true;
+  }
+
+  String? deleteSale(int invcNo) {
+    final sale = saleByInvc(invcNo);
+    if (sale == null) return 'Invoice not found.';
+    if (sale.sent) {
+      return 'Sent invoices cannot be deleted. Issue a credit note or cancellation instead.';
+    }
+    for (final line in sale.items) {
+      _adjustStock(line.itemCd, sale.isCreditNote ? -line.qty : line.qty);
+    }
+    if (sale.isCreditNote && sale.orgInvcNo > 0) {
+      final original = saleByInvc(sale.orgInvcNo);
+      if (original != null && original.salesSttsCd == '05') {
+        original.salesSttsCd = original.sent ? '02' : '01';
+      }
+    }
+    sales.removeWhere((s) => s.invcNo == invcNo);
+    _saveItems();
+    _saveSales();
+    notifyListeners();
+    return null;
+  }
+
+  bool saleInDateRange(Sale sale, DateTime? from, DateTime? to) {
+    final date = sale.salesDate;
+    if (date == null) return true;
+    final day = DateTime(date.year, date.month, date.day);
+    if (from != null) {
+      final start = DateTime(from.year, from.month, from.day);
+      if (day.isBefore(start)) return false;
+    }
+    if (to != null) {
+      final end = DateTime(to.year, to.month, to.day);
+      if (day.isAfter(end)) return false;
+    }
+    return true;
+  }
+
+  bool saleMatchesStatus(Sale sale, String status) => switch (status) {
+        'Approved' => !sale.isCreditNote && sale.salesSttsCd == '02',
+        'Pending' => !sale.isCreditNote && sale.salesSttsCd == '01',
+        'Credit Note' => sale.isCreditNote,
+        'Canceled' => sale.salesSttsCd == '04',
+        _ => true,
+      };
+
+  List<Sale> filterSales({
+    DateTime? from,
+    DateTime? to,
+    String status = 'All',
+    String query = '',
+    String taxType = 'All',
+  }) {
+    final needle = query.trim().toLowerCase();
+    return sales.where((sale) {
+      if (!saleInDateRange(sale, from, to)) return false;
+      if (!saleMatchesStatus(sale, status)) return false;
+      if (needle.isNotEmpty) {
+        final haystack = '${sale.invcNo} ${sale.custNm} ${sale.custTin} ${sale.orgInvcNo}'.toLowerCase();
+        if (!haystack.contains(needle)) return false;
+      }
+      if (taxType != 'All') {
+        final hasType = sale.items.any(
+          (item) => TaxEngine.normalizeTaxType(item.taxTyCd) == taxType,
+        );
+        if (!hasType) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Items
+  // ---------------------------------------------------------------------------
+
+  String? addItem(Item item) {
+    if (item.itemCd.trim().isEmpty) return 'Item code is required.';
+    if (item.itemNm.trim().isEmpty) return 'Item name is required.';
+    if (items.any((i) => i.itemCd.toLowerCase() == item.itemCd.trim().toLowerCase())) {
+      return 'An item with this code already exists.';
+    }
+    items.insert(0, item);
+    _saveItems();
+    notifyListeners();
+    return null;
+  }
+
+  String? updateItem(String originalCode, Item updated) {
+    final index = items.indexWhere((i) => i.itemCd == originalCode);
+    if (index < 0) return 'Item not found.';
+    if (updated.itemCd.trim().isEmpty) return 'Item code is required.';
+    if (updated.itemNm.trim().isEmpty) return 'Item name is required.';
+    if (originalCode != updated.itemCd &&
+        items.any((i) => i.itemCd == updated.itemCd)) {
+      return 'An item with this code already exists.';
+    }
+    items[index] = updated;
+    _saveItems();
+    notifyListeners();
+    return null;
+  }
+
+  void deleteItem(String itemCd) {
+    items.removeWhere((i) => i.itemCd == itemCd);
+    _saveItems();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Customers
+  // ---------------------------------------------------------------------------
+
+  String nextCustomerNo() {
+    var max = 0;
+    for (final customer in customers) {
+      final value = int.tryParse(customer.custNo) ?? 0;
+      if (value > max) max = value;
+    }
+    return '${max + 1}';
+  }
+
+  String? addCustomer(Customer customer) {
+    if (customer.custNm.trim().isEmpty) return 'Customer name is required.';
+    if (customer.custTin.trim().isEmpty) return 'Customer TIN is required (use NA for walk-in).';
+    if (customers.any((c) => c.custTin.toLowerCase() == customer.custTin.trim().toLowerCase() &&
+        customer.custTin.trim().toUpperCase() != 'NA')) {
+      return 'A customer with this TIN already exists.';
+    }
+    customers.add(customer);
+    _saveCustomers();
+    notifyListeners();
+    return null;
+  }
+
+  String? updateCustomer(String originalNo, Customer updated) {
+    final index = customers.indexWhere((c) => c.custNo == originalNo);
+    if (index < 0) return 'Customer not found.';
+    if (updated.custNm.trim().isEmpty) return 'Customer name is required.';
+    customers[index] = updated;
+    _saveCustomers();
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteCustomer(String custNo) {
+    final customer = customers.firstWhere(
+      (c) => c.custNo == custNo,
+      orElse: () => Customer(custNo: '', custTin: '', custNm: ''),
+    );
+    if (customer.custNo.isEmpty) return 'Customer not found.';
+    if (customer.custNo == '1') return 'The walk-in customer cannot be deleted.';
+    if (sales.any((s) => s.custTin == customer.custTin)) {
+      return 'This customer is referenced by existing invoices.';
+    }
+    customers.removeWhere((c) => c.custNo == custNo);
+    _saveCustomers();
+    notifyListeners();
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Users
+  // ---------------------------------------------------------------------------
+
+  String? addUser(AppUser user) {
+    if (user.userId.trim().isEmpty) return 'User ID is required.';
+    if (user.userNm.trim().isEmpty) return 'Full name is required.';
+    if (user.pwd.isEmpty) return 'Password is required.';
+    if (users.any((u) => u.userId.toLowerCase() == user.userId.trim().toLowerCase())) {
+      return 'This user ID already exists.';
+    }
+    users.add(user);
+    _saveUsers();
+    notifyListeners();
+    return null;
+  }
+
+  String? updateUser(String originalId, AppUser updated) {
+    final index = users.indexWhere((u) => u.userId == originalId);
+    if (index < 0) return 'User not found.';
+    if (updated.userId.trim().isEmpty) return 'User ID is required.';
+    if (updated.userNm.trim().isEmpty) return 'Full name is required.';
+    if (updated.pwd.isEmpty) return 'Password is required.';
+    if (originalId != updated.userId &&
+        users.any((u) => u.userId == updated.userId)) {
+      return 'This user ID already exists.';
+    }
+    final previous = users[index];
+    users[index] = updated;
+    if (identical(currentUser, previous)) {
+      currentUser = updated;
+    }
+    _saveUsers();
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteUser(String userId) {
+    if (currentUser?.userId == userId) {
+      return 'You cannot delete the signed-in user.';
+    }
+    final target = users.where((u) => u.userId == userId).toList();
+    if (target.isEmpty) return 'User not found.';
+    if (target.first.role == 'Administrator' &&
+        users.where((u) => u.role == 'Administrator' && u.useYn).length <= 1) {
+      return 'At least one active administrator is required.';
+    }
+    users.removeWhere((u) => u.userId == userId);
+    _saveUsers();
+    notifyListeners();
+    return null;
+  }
+}
