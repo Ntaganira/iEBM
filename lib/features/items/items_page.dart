@@ -74,18 +74,6 @@ class _ItemsPageState extends State<ItemsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
-            title: 'Item Management',
-            subtitle: 'Maintain the products and services sold on your EBM invoices',
-            actions: [
-              FilledButton.icon(
-                onPressed: () => _openItemDialog(null),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New Item'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
           AppCard(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -98,11 +86,19 @@ class _ItemsPageState extends State<ItemsPage> {
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
+                if (!compact) ...[
+                  const SizedBox(width: 12),
+                  PillBadge(
+                    label: '${filtered.length} of ${store.items.length} items',
+                    tone: PillTone.neutral,
+                    dense: true,
+                  ),
+                ],
                 const SizedBox(width: 12),
-                PillBadge(
-                  label: '${filtered.length} of ${store.items.length} items',
-                  tone: PillTone.neutral,
-                  dense: true,
+                FilledButton.icon(
+                  onPressed: () => _openItemDialog(null),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('New Item'),
                 ),
               ],
             ),
@@ -117,90 +113,67 @@ class _ItemsPageState extends State<ItemsPage> {
                     title: 'No items found',
                     message: 'Adjust the search or add a new item to the master.',
                   )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: appDataTable(
-                      numericColumns: const {5, 6, 7},
-                      columns: const [
-                        'Code',
-                        'Item',
-                        'Class',
-                        'Tax Type',
-                        'Units',
-                        'Price',
-                        'RRP',
-                        'Stock',
-                        'Status',
-                        '',
-                      ],
-                      rows: [
-                        for (final item in filtered)
-                          DataRow(
-                            key: ValueKey(item.itemCd),
-                            cells: [
-                              DataCell(
-                                Text(
-                                  item.itemCd,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              DataCell(
-                                SizedBox(
-                                  width: 200,
-                                  child: Text(
-                                    item.itemNm,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                : AppTable(
+                    minWidth: 1180,
+                    columns: const [
+                      AppTableColumn('Code', flex: 1.2),
+                      AppTableColumn('Item', flex: 2.2),
+                      AppTableColumn('Class', flex: 1.2),
+                      AppTableColumn('Tax Type', flex: 1.2),
+                      AppTableColumn('Units', flex: 1.1),
+                      AppTableColumn('Price', flex: 1.1, numeric: true),
+                      AppTableColumn('RRP', flex: 1.1, numeric: true),
+                      AppTableColumn('Stock', flex: 0.9, numeric: true),
+                      AppTableColumn('Status', flex: 1.0),
+                      AppTableColumn('', flex: 1.0),
+                    ],
+                    rows: [
+                      for (final item in filtered)
+                        AppTableRow(
+                          cells: [
+                            appCell(item.itemCd, bold: true),
+                            appCell(item.itemNm),
+                            appCell(item.itemClsCd),
+                            appCell(taxTypeLabel(item.taxTyCd)),
+                            appCell('${item.qtyUnitCd} / ${item.pkgUnitCd}'),
+                            appCell(formatMoney(item.dftPrc)),
+                            appCell(item.rrp == 0 ? '—' : formatMoney(item.rrp)),
+                            appCell(formatQty(item.stock)),
+                            PillBadge(
+                              label: item.useYn ? 'Active' : 'Inactive',
+                              tone: item.useYn ? PillTone.success : PillTone.neutral,
+                              dense: true,
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Edit item',
+                                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                    color: AppColors.info,
                                   ),
+                                  onPressed: () => _openItemDialog(item),
                                 ),
-                              ),
-                              DataCell(Text(item.itemClsCd)),
-                              DataCell(Text(taxTypeLabel(item.taxTyCd))),
-                              DataCell(Text('${item.qtyUnitCd} / ${item.pkgUnitCd}')),
-                              DataCell(Text(formatMoney(item.dftPrc))),
-                              DataCell(
-                                Text(
-                                  item.rrp == 0 ? '—' : formatMoney(item.rrp),
+                                IconButton(
+                                  tooltip: 'Delete item',
+                                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: AppColors.danger,
+                                  ),
+                                  onPressed: () => _deleteItem(item),
                                 ),
-                              ),
-                              DataCell(Text(formatQty(item.stock))),
-                              DataCell(
-                                PillBadge(
-                                  label: item.useYn ? 'Active' : 'Inactive',
-                                  tone: item.useYn ? PillTone.success : PillTone.neutral,
-                                  dense: true,
-                                ),
-                              ),
-                              DataCell(
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Edit item',
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 18,
-                                        color: AppColors.info,
-                                      ),
-                                      onPressed: () => _openItemDialog(item),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Delete item',
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: AppColors.danger,
-                                      ),
-                                      onPressed: () => _deleteItem(item),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
+                              ],
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
           ),
         ],

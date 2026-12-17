@@ -77,18 +77,6 @@ class _CustomersPageState extends State<CustomersPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
-            title: 'Customer Management',
-            subtitle: 'Buyers that can be attached to EBM invoices and receipts',
-            actions: [
-              FilledButton.icon(
-                onPressed: () => _openCustomerDialog(null),
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                label: const Text('New Customer'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
           AppCard(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -101,11 +89,19 @@ class _CustomersPageState extends State<CustomersPage> {
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
+                if (!compact) ...[
+                  const SizedBox(width: 12),
+                  PillBadge(
+                    label: '${filtered.length} of ${store.customers.length} customers',
+                    tone: PillTone.neutral,
+                    dense: true,
+                  ),
+                ],
                 const SizedBox(width: 12),
-                PillBadge(
-                  label: '${filtered.length} of ${store.customers.length} customers',
-                  tone: PillTone.neutral,
-                  dense: true,
+                FilledButton.icon(
+                  onPressed: () => _openCustomerDialog(null),
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                  label: const Text('New Customer'),
                 ),
               ],
             ),
@@ -120,92 +116,65 @@ class _CustomersPageState extends State<CustomersPage> {
                     title: 'No customers found',
                     message: 'Adjust the search or register a new customer.',
                   )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: appDataTable(
-                      columns: const [
-                        'No',
-                        'Customer',
-                        'TIN',
-                        'Branch',
-                        'Address',
-                        'Phone',
-                        'Email',
-                        'Status',
-                        '',
-                      ],
-                      rows: [
-                        for (final customer in filtered)
-                          DataRow(
-                            key: ValueKey(customer.custNo),
-                            cells: [
-                              DataCell(
-                                Text(
-                                  customer.custNo,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              DataCell(
-                                SizedBox(
-                                  width: 190,
-                                  child: Text(
-                                    customer.custNm,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                : AppTable(
+                    minWidth: 1240,
+                    columns: const [
+                      AppTableColumn('No', flex: 0.9),
+                      AppTableColumn('Customer', flex: 2.2),
+                      AppTableColumn('TIN', flex: 1.25),
+                      AppTableColumn('Branch', flex: 0.85),
+                      AppTableColumn('Address', flex: 2.0),
+                      AppTableColumn('Phone', flex: 1.2),
+                      AppTableColumn('Email', flex: 1.7),
+                      AppTableColumn('Status', flex: 0.95),
+                      AppTableColumn('', flex: 1.0),
+                    ],
+                    rows: [
+                      for (final customer in filtered)
+                        AppTableRow(
+                          cells: [
+                            appCell(customer.custNo, bold: true),
+                            appCell(customer.custNm),
+                            appCell(customer.custTin),
+                            appCell(customer.custBhfId),
+                            appCell(customer.adrs.isEmpty ? '—' : customer.adrs),
+                            appCell(customer.telNo.isEmpty ? '—' : customer.telNo),
+                            appCell(customer.email.isEmpty ? '—' : customer.email),
+                            PillBadge(
+                              label: customer.useYn ? 'Active' : 'Inactive',
+                              tone: customer.useYn ? PillTone.success : PillTone.neutral,
+                              dense: true,
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Edit customer',
+                                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                    color: AppColors.info,
                                   ),
+                                  onPressed: () => _openCustomerDialog(customer),
                                 ),
-                              ),
-                              DataCell(Text(customer.custTin)),
-                              DataCell(Text(customer.custBhfId)),
-                              DataCell(
-                                SizedBox(
-                                  width: 190,
-                                  child: Text(
-                                    customer.adrs.isEmpty ? '—' : customer.adrs,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                IconButton(
+                                  tooltip: 'Delete customer',
+                                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: AppColors.danger,
                                   ),
+                                  onPressed: () => _deleteCustomer(customer),
                                 ),
-                              ),
-                              DataCell(Text(customer.telNo.isEmpty ? '—' : customer.telNo)),
-                              DataCell(Text(customer.email.isEmpty ? '—' : customer.email)),
-                              DataCell(
-                                PillBadge(
-                                  label: customer.useYn ? 'Active' : 'Inactive',
-                                  tone: customer.useYn ? PillTone.success : PillTone.neutral,
-                                  dense: true,
-                                ),
-                              ),
-                              DataCell(
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Edit customer',
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 18,
-                                        color: AppColors.info,
-                                      ),
-                                      onPressed: () => _openCustomerDialog(customer),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Delete customer',
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: AppColors.danger,
-                                      ),
-                                      onPressed: () => _deleteCustomer(customer),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
+                              ],
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
           ),
         ],

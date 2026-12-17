@@ -759,57 +759,43 @@ class SaleDetailDialog extends StatelessWidget {
                           border: Border.all(color: AppColors.border),
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: appDataTable(
-                            numericColumns: const {3, 4, 6, 7, 8},
-                            columns: const [
-                              '#',
-                              'Item',
-                              'Code',
-                              'Qty',
-                              'Unit Price',
-                              'Tax',
-                              'Net',
-                              'VAT',
-                              'Total',
-                            ],
-                            rows: [
-                              for (final item in sale.items)
-                                DataRow(
-                                  cells: [
-                                    DataCell(Text('${item.itemSeq}')),
-                                    DataCell(
-                                      SizedBox(
-                                        width: 170,
-                                        child: Text(
-                                          item.itemNm,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontWeight: FontWeight.w600),
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(Text(item.itemCd)),
-                                    DataCell(Text(formatQty(item.qty))),
-                                    DataCell(
-                                      Text(formatMoney(item.prc, withCurrency: false)),
-                                    ),
-                                    DataCell(Text(item.taxTyCd)),
-                                    DataCell(
-                                      Text(formatMoney(item.taxblAmt - item.taxAmt, withCurrency: false)),
-                                    ),
-                                    DataCell(Text(formatMoney(item.taxAmt, withCurrency: false))),
-                                    DataCell(
-                                      Text(
-                                        formatMoney(item.totAmt, withCurrency: false),
-                                        style: const TextStyle(fontWeight: FontWeight.w700),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
+                        child: AppTable(
+                          minWidth: 680,
+                          headingHeight: 42,
+                          rowHeight: 46,
+                          horizontalPadding: 14,
+                          columns: const [
+                            AppTableColumn('#', flex: 0.45),
+                            AppTableColumn('Item', flex: 2.0),
+                            AppTableColumn('Code', flex: 1.1),
+                            AppTableColumn('Qty', flex: 0.75, numeric: true),
+                            AppTableColumn('Unit Price', flex: 1.05, numeric: true),
+                            AppTableColumn('Tax', flex: 0.65),
+                            AppTableColumn('Net', flex: 1.0, numeric: true),
+                            AppTableColumn('VAT', flex: 0.95, numeric: true),
+                            AppTableColumn('Total', flex: 1.05, numeric: true),
+                          ],
+                          rows: [
+                            for (final item in sale.items)
+                              AppTableRow(
+                                cells: [
+                                  appCell('${item.itemSeq}'),
+                                  appCell(item.itemNm, bold: true),
+                                  appCell(item.itemCd),
+                                  appCell(formatQty(item.qty)),
+                                  appCell(formatMoney(item.prc, withCurrency: false)),
+                                  appCell(item.taxTyCd),
+                                  appCell(
+                                    formatMoney(item.taxblAmt - item.taxAmt, withCurrency: false),
+                                  ),
+                                  appCell(formatMoney(item.taxAmt, withCurrency: false)),
+                                  appCell(
+                                    formatMoney(item.totAmt, withCurrency: false),
+                                    bold: true,
+                                  ),
+                                ],
+                              ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 12),

@@ -106,7 +106,7 @@ abstract final class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+          borderRadius: BorderRadius.all(Radius.circular(14)),
           side: BorderSide(color: AppColors.border),
         ),
       ),
@@ -114,8 +114,8 @@ abstract final class AppTheme {
         filled: true,
         fillColor: Colors.white,
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13.5),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        hintStyle: const TextStyle(color: AppColors.muted, fontSize: 14),
         labelStyle: const TextStyle(color: AppColors.muted, fontSize: 13.5),
         prefixIconColor: AppColors.muted,
         suffixIconColor: AppColors.muted,
@@ -138,7 +138,7 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           foregroundColor: Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          minimumSize: const Size(0, 46),
+          minimumSize: const Size(0, 48),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
@@ -165,7 +165,7 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.navy,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          minimumSize: const Size(0, 46),
+          minimumSize: const Size(0, 48),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),

@@ -14,8 +14,8 @@ enum AppSection {
 }
 
 extension AppSectionInfo on AppSection {
-  /// Breadcrumb label after "Home /".
-  String get crumb => switch (this) {
+  /// Large page title shown in the top bar (mockup style).
+  String get pageTitle => switch (this) {
         AppSection.dashboard => 'Dashboard',
         AppSection.users => 'User Management',
         AppSection.changePassword => 'Change Password',
@@ -23,10 +23,26 @@ extension AppSectionInfo on AppSection {
         AppSection.codes => 'Currency Management',
         AppSection.items => 'Item Management',
         AppSection.customers => 'Customer Management',
-        AppSection.sales => 'Sales',
+        AppSection.sales => 'Sales Management',
         AppSection.purchases => 'Purchase Management',
         AppSection.imports => 'Import Management',
         AppSection.stock => 'Stock Management',
+      };
+
+  /// Small breadcrumb line above the page title.
+  String get breadcrumb => switch (this) {
+        AppSection.dashboard => 'Home',
+        AppSection.sales => 'Home / Sales',
+        AppSection.items => 'Home / Items',
+        AppSection.customers => 'Home / Customers',
+        AppSection.purchases => 'Home / Purchases',
+        AppSection.imports => 'Home / Imports',
+        AppSection.stock => 'Home / Stock',
+        AppSection.users ||
+        AppSection.changePassword ||
+        AppSection.settings ||
+        AppSection.codes =>
+          'Home / Environment',
       };
 
   bool get isEnvironmentSubpage =>

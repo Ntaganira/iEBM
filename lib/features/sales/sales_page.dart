@@ -10,20 +10,20 @@ import '../../shared/widgets/ui.dart';
 import 'sale_dialogs.dart';
 import 'sale_status_badge.dart';
 
-/// Sales management: KPI cards, filters, invoice list, detail/action panel and
-/// the EBM operations (credit notes, modify, delete, submit, Z report).
+/// Sales management (mockup page 3): summary KPI cards, filter card, the
+/// invoice ledger, a detail list and the EBM operations (credit notes,
+/// modify, delete, submit to RRA and Z report).
 class SalesPage extends StatefulWidget {
   const SalesPage({super.key, required this.onBack});
 
   final VoidCallback onBack;
 
   @override
-  State<SalesPage> createState() => _SalesPageState();
+  State<SalesPage> createState() => SalesPageState();
 }
 
-class _SalesPageState extends State<SalesPage> {
+class SalesPageState extends State<SalesPage> {
   String _status = 'All';
-  String _taxType = 'All';
   DateTime? _from;
   DateTime? _to;
   final TextEditingController _searchController = TextEditingController();
@@ -35,21 +35,10 @@ class _SalesPageState extends State<SalesPage> {
     super.dispose();
   }
 
-  void _resetFilters() {
-    setState(() {
-      _status = 'All';
-      _taxType = 'All';
-      _from = null;
-      _to = null;
-      _searchController.clear();
-    });
-  }
-
   List<Sale> _filtered(AppStore store) => store.filterSales(
         from: _from,
         to: _to,
         status: _status,
-        taxType: _taxType,
         query: _searchController.text,
       );
 
@@ -178,7 +167,9 @@ class _SalesPageState extends State<SalesPage> {
     }
   }
 
-  Future<void> _copySalesReport() async {
+  /// Copies the VAT summary of the invoices in view as CSV.
+  Future<void> exportVatReport() async {
+    if (!mounted) return;
     final store = StoreScope.of(context);
     final filtered = _filtered(store);
     final csv = toCsv(
@@ -215,7 +206,56 @@ class _SalesPageState extends State<SalesPage> {
     await copyText(
       context,
       csv,
-      '${filtered.length} invoice(s) copied to clipboard as CSV.',
+      'VAT report for ${filtered.length} receipt(s) copied to clipboard as CSV.',
+    );
+  }
+
+  /// Copies the detailed sales ledger in view as CSV.
+  Future<void> exportSalesReport() async {
+    if (!mounted) return;
+    final store = StoreScope.of(context);
+    final filtered = _filtered(store);
+    final csv = toCsv(
+      [
+        'Ref Nbr',
+        'Trans Nbr',
+        'Type',
+        'Proforma Date',
+        'Transaction Date',
+        'Customer',
+        'TIN',
+        'Tax Type',
+        'Taxable',
+        'VAT',
+        'Total',
+        'Currency',
+        'Sent',
+        'Status',
+      ],
+      [
+        for (final sale in filtered)
+          [
+            sale.isCreditNote ? sale.orgInvcNo : sale.invcNo,
+            sale.invcNo,
+            receiptTypeLabel(sale.rcptTyCd),
+            formatStamp(sale.salesDt),
+            formatStamp(sale.salesDt, time: true),
+            sale.custNm,
+            sale.custTin,
+            sale.rateLabel,
+            TaxEngine.round2(sale.totTaxblAmt - sale.totTaxAmt),
+            sale.totTaxAmt,
+            sale.totAmt,
+            'RWF',
+            sale.sent ? 'Yes' : 'No',
+            sale.statusLabel,
+          ],
+      ],
+    );
+    await copyText(
+      context,
+      csv,
+      'Sales report for ${filtered.length} receipt(s) copied to clipboard as CSV.',
     );
   }
 
@@ -227,59 +267,98 @@ class _SalesPageState extends State<SalesPage> {
         message: 'Clear the filters or create a new sale to get started.',
       );
     }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: appDataTable(
-        numericColumns: const {5},
+    return AppTable(
+      minWidth: 1260,
+      columns: const [
+        AppTableColumn('Status', flex: 1.35),
+        AppTableColumn('Ref Nbr', flex: 0.75),
+        AppTableColumn('Trans Nbr', flex: 0.8),
+        AppTableColumn('Customer', flex: 2.1),
+        AppTableColumn('Proforma Date', flex: 1.25),
+        AppTableColumn('Transaction Date', flex: 1.5),
+        AppTableColumn('Tax Amount', flex: 1.1, numeric: true),
+        AppTableColumn('Taxable Amount', flex: 1.25, numeric: true),
+        AppTableColumn('Total Amount', flex: 1.25, numeric: true),
+        AppTableColumn('Currency', flex: 0.85),
+        AppTableColumn('Rate', flex: 0.75),
+        AppTableColumn('Sent', flex: 0.85),
+      ],
+      rows: [
+        for (final sale in filtered)
+          AppTableRow(
+            selected: selected?.invcNo == sale.invcNo,
+            onTap: () => setState(() => _selectedInvcNo = sale.invcNo),
+            cells: [
+              SaleStatusBadge(sale: sale),
+              appCell('${sale.isCreditNote ? sale.orgInvcNo : sale.invcNo}'),
+              appCell('${sale.invcNo}'),
+              appCell(sale.custNm),
+              appCell(formatStamp(sale.salesDt)),
+              appCell(formatStamp(sale.salesDt, time: true)),
+              appCell(formatMoney(sale.totTaxAmt, withCurrency: false)),
+              appCell(formatMoney(sale.totTaxblAmt - sale.totTaxAmt, withCurrency: false)),
+              appCell(formatMoney(sale.totAmt, withCurrency: false), bold: true),
+              appCell('RWF'),
+              appCell('1.0000'),
+              PillBadge(
+                label: sale.sent ? 'Yes' : 'No',
+                tone: sale.sent ? PillTone.success : PillTone.warning,
+                dense: true,
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildItemsTable(List<SaleItem> items) {
+    if (items.isEmpty) {
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: const EmptyState(
+          icon: Icons.inventory_2_outlined,
+          title: 'No line items',
+          message: 'This receipt has no items attached.',
+        ),
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: AppTable(
+        minWidth: 780,
+        headingHeight: 42,
+        rowHeight: 48,
+        horizontalPadding: 14,
         columns: const [
-          'Invoice',
-          'Date',
-          'Customer',
-          'TIN',
-          'Tax Type',
-          'Amount',
-          'Status',
+          AppTableColumn('Seq', flex: 0.5),
+          AppTableColumn('Item Code', flex: 0.95),
+          AppTableColumn('Item Name', flex: 2.2),
+          AppTableColumn('Quantity', flex: 0.85, numeric: true),
+          AppTableColumn('Unit Price', flex: 1.0, numeric: true),
+          AppTableColumn('Amount', flex: 1.05, numeric: true),
+          AppTableColumn('Sales Amount', flex: 1.15, numeric: true),
+          AppTableColumn('Tax Amount', flex: 1.05, numeric: true),
         ],
         rows: [
-          for (final sale in filtered)
-            DataRow(
-              key: ValueKey(sale.invcNo),
-              color: WidgetStateProperty.resolveWith((states) {
-                if (selected?.invcNo == sale.invcNo) return AppColors.selectedRow;
-                if (states.contains(WidgetState.hovered)) {
-                  return const Color(0xFFF6F9FD);
-                }
-                return Colors.white;
-              }),
-              onSelectChanged: (_) =>
-                  setState(() => _selectedInvcNo = sale.invcNo),
+          for (final item in items)
+            AppTableRow(
               cells: [
-                DataCell(
-                  Text(
-                    '#${sale.invcNo}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                DataCell(Text(formatStamp(sale.salesDt))),
-                DataCell(
-                  SizedBox(
-                    width: 190,
-                    child: Text(
-                      sale.custNm,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                DataCell(Text(sale.custTin)),
-                DataCell(Text(sale.rateLabel)),
-                DataCell(
-                  Text(
-                    formatMoney(sale.totAmt),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                DataCell(SaleStatusBadge(sale: sale)),
+                appCell('${item.itemSeq}'),
+                appCell(item.itemCd),
+                appCell(item.itemNm, bold: true),
+                appCell(formatQty(item.qty)),
+                appCell(formatMoney(item.prc, withCurrency: false)),
+                appCell(formatMoney(item.taxblAmt - item.taxAmt, withCurrency: false)),
+                appCell(formatMoney(item.totAmt, withCurrency: false), bold: true),
+                appCell(formatMoney(item.taxAmt, withCurrency: false)),
               ],
             ),
         ],
@@ -287,65 +366,36 @@ class _SalesPageState extends State<SalesPage> {
     );
   }
 
-  Widget _buildItemsTable(List<SaleItem> items) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+  Widget _buildInfoGrid(Sale sale) {
+    final fields = <({String label, String value})>[
+      (label: 'Status', value: sale.statusLabel),
+      (label: 'Invoice ID', value: '${sale.invcNo}'),
+      (label: 'Customer', value: sale.custNm),
+      (label: 'Tax Amount', value: formatMoney(sale.totTaxAmt)),
+      (
+        label: 'Total Amount (net)',
+        value: formatMoney(sale.totTaxblAmt - sale.totTaxAmt),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: appDataTable(
-          numericColumns: const {3, 4, 6, 7, 8},
-          columns: const [
-            '#',
-            'Item',
-            'Code',
-            'Qty',
-            'Unit Price',
-            'Tax',
-            'Net',
-            'VAT',
-            'Total',
-          ],
-          rows: [
-            for (final item in items)
-              DataRow(
-                cells: [
-                  DataCell(Text('${item.itemSeq}')),
-                  DataCell(
-                    SizedBox(
-                      width: 180,
-                      child: Text(
-                        item.itemNm,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ),
-                  DataCell(Text(item.itemCd)),
-                  DataCell(Text(formatQty(item.qty))),
-                  DataCell(Text(formatMoney(item.prc, withCurrency: false))),
-                  DataCell(Text(item.taxTyCd)),
-                  DataCell(
-                    Text(
-                      formatMoney(item.taxblAmt - item.taxAmt, withCurrency: false),
-                    ),
-                  ),
-                  DataCell(Text(formatMoney(item.taxAmt, withCurrency: false))),
-                  DataCell(
-                    Text(
-                      formatMoney(item.totAmt, withCurrency: false),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
+      (label: 'Total Amount (incl. tax)', value: formatMoney(sale.totAmt)),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= 760 ? 3 : (width >= 480 ? 2 : 1);
+        const spacing = 16.0;
+        final itemWidth = (width - spacing * (columns - 1)) / columns;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: 14,
+          children: [
+            for (final field in fields)
+              SizedBox(
+                width: itemWidth,
+                child: InfoTile(label: field.label, value: field.value),
               ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -368,165 +418,164 @@ class _SalesPageState extends State<SalesPage> {
     final canModify = !sale.sent;
 
     final goldStyle = FilledButton.styleFrom(
-      backgroundColor: AppColors.gold,
-      foregroundColor: AppColors.navyDeep,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      minimumSize: const Size(0, 46),
+      backgroundColor: const Color(0xFFB6924B),
+      foregroundColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      minimumSize: const Size(0, 44),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
     );
     final dangerStyle = OutlinedButton.styleFrom(
       foregroundColor: AppColors.danger,
       backgroundColor: Colors.white,
       side: const BorderSide(color: Color(0xFFF3C4C4)),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      minimumSize: const Size(0, 46),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      minimumSize: const Size(0, 44),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
     );
+    final outlinedStyle = OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      minimumSize: const Size(0, 44),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    );
+    final filledStyle = FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      minimumSize: const Size(0, 44),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+    );
+
+    final actions = <Widget>[
+      OutlinedButton.icon(
+        style: outlinedStyle,
+        onPressed: canCredit ? () => _issueFullCredit(sale) : null,
+        icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+        label: const Text('Value Credit Note'),
+      ),
+      OutlinedButton.icon(
+        style: outlinedStyle,
+        onPressed: canCredit ? () => _issuePartialCredit(sale) : null,
+        icon: const Icon(Icons.undo_rounded, size: 17),
+        label: const Text('Partial Credit Note'),
+      ),
+      FilledButton.icon(
+        style: goldStyle,
+        onPressed: () => showAppSnack(
+          context,
+          'Debit notes are not supported in the EBM 2.1 client. Issue a credit note or a new sale instead.',
+        ),
+        icon: const Icon(Icons.note_add_outlined, size: 17),
+        label: const Text('Debit Note'),
+      ),
+      FilledButton.icon(
+        style: filledStyle,
+        onPressed: _newSale,
+        icon: const Icon(Icons.add_rounded, size: 17),
+        label: const Text('New'),
+      ),
+      OutlinedButton.icon(
+        style: outlinedStyle,
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => SaleDetailDialog(sale: sale),
+        ),
+        icon: const Icon(Icons.visibility_outlined, size: 17),
+        label: const Text('Detail'),
+      ),
+      OutlinedButton.icon(
+        style: outlinedStyle,
+        onPressed: canModify ? () => _modifySale(sale) : null,
+        icon: const Icon(Icons.edit_outlined, size: 17),
+        label: const Text('Modify'),
+      ),
+      OutlinedButton.icon(
+        style: dangerStyle,
+        onPressed: canModify ? () => _deleteSale(sale) : null,
+        icon: const Icon(Icons.delete_outline_rounded, size: 17),
+        label: const Text('Delete'),
+      ),
+      if (!sale.sent)
+        OutlinedButton.icon(
+          style: outlinedStyle,
+          onPressed: () => _submitSale(sale),
+          icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+          label: const Text('Submit'),
+        ),
+    ];
 
     return AppCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            sale.isCreditNote
-                ? 'Credit Note #${sale.invcNo}'
-                : 'Invoice #${sale.invcNo}',
-            style: const TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.text,
-              letterSpacing: -0.2,
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final title = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Detail list',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navy,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  if (sale.isCreditNote) ...[
+                    const SizedBox(width: 10),
+                    PillBadge(
+                      label: 'Refunds #${sale.orgInvcNo}',
+                      tone: PillTone.purple,
+                      dense: true,
+                    ),
+                  ],
+                ],
+              );
+              final buttons = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: actions,
+              );
+              if (constraints.maxWidth >= 900 && sale.isCreditNote == false) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: title),
+                    const SizedBox(width: 12),
+                    buttons,
+                  ],
+                );
+              }
+              if (constraints.maxWidth >= 1040) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: title),
+                    const SizedBox(width: 12),
+                    buttons,
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  title,
+                  const SizedBox(height: 12),
+                  buttons,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              SaleStatusBadge(sale: sale),
-              if (sale.sent)
-                const PillBadge(
-                  label: 'Submitted to VSDC',
-                  tone: PillTone.success,
-                  dense: true,
-                )
-              else
-                const PillBadge(
-                  label: 'Pending VSDC',
-                  tone: PillTone.warning,
-                  dense: true,
-                ),
-              if (sale.isCreditNote && sale.orgInvcNo > 0)
-                PillBadge(
-                  label: 'Refunds #${sale.orgInvcNo}',
-                  tone: PillTone.purple,
-                  dense: true,
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              OutlinedButton.icon(
-                onPressed: canCredit ? () => _issueFullCredit(sale) : null,
-                icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
-                label: const Text('Value Credit Note'),
-              ),
-              OutlinedButton.icon(
-                onPressed: canCredit ? () => _issuePartialCredit(sale) : null,
-                icon: const Icon(Icons.undo_rounded, size: 17),
-                label: const Text('Partial Credit Note'),
-              ),
-              FilledButton.icon(
-                style: goldStyle,
-                onPressed: () => showAppSnack(
-                  context,
-                  'Debit notes are not supported in the EBM 2.1 client. Issue a credit note or a new sale instead.',
-                ),
-                icon: const Icon(Icons.note_add_outlined, size: 17),
-                label: const Text('Debit Note'),
-              ),
-              FilledButton.icon(
-                onPressed: _newSale,
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('New'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => SaleDetailDialog(sale: sale),
-                ),
-                icon: const Icon(Icons.visibility_outlined, size: 17),
-                label: const Text('Detail'),
-              ),
-              OutlinedButton.icon(
-                onPressed: canModify ? () => _modifySale(sale) : null,
-                icon: const Icon(Icons.edit_outlined, size: 17),
-                label: const Text('Modify'),
-              ),
-              OutlinedButton.icon(
-                style: dangerStyle,
-                onPressed: canModify ? () => _deleteSale(sale) : null,
-                icon: const Icon(Icons.delete_outline_rounded, size: 17),
-                label: const Text('Delete'),
-              ),
-              if (!sale.sent)
-                OutlinedButton.icon(
-                  onPressed: () => _submitSale(sale),
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                  label: const Text('Submit'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 16,
-            runSpacing: 12,
-            children: [
-              InfoTile(label: 'Customer', value: sale.custNm, width: 220),
-              InfoTile(label: 'Customer TIN', value: sale.custTin),
-              InfoTile(
-                label: 'Payment',
-                value: paymentTypeLabel(sale.pmtTyCd),
-              ),
-              InfoTile(label: 'Sales Date', value: formatStamp(sale.salesDt)),
-              InfoTile(
-                label: 'Submitted',
-                value: sale.sent ? formatStamp(sale.sentDt, time: true) : 'Not yet',
-              ),
-              InfoTile(label: 'Tax Type', value: sale.rateLabel, width: 110),
-              if (sale.remark.isNotEmpty)
-                InfoTile(label: 'Remark', value: sale.remark, width: 260),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SummaryStrip(
-            items: [
-              (
-                label: 'Taxable',
-                value: formatMoney(sale.totTaxblAmt - sale.totTaxAmt),
-                emphasize: false,
-              ),
-              (
-                label: 'VAT',
-                value: formatMoney(sale.totTaxAmt),
-                emphasize: false,
-              ),
-              (
-                label: 'Total',
-                value: formatMoney(sale.totAmt),
-                emphasize: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+          _buildInfoGrid(sale),
+          const SizedBox(height: 18),
           _buildItemsTable(sale.items),
         ],
       ),
@@ -551,7 +600,7 @@ class _SalesPageState extends State<SalesPage> {
     final invoices = filtered
         .where((s) => !s.isCreditNote && s.salesSttsCd != '04')
         .toList();
-    final creditCount = filtered.where((s) => s.isCreditNote).length;
+    final totalTax = invoices.fold<double>(0, (sum, s) => sum + s.totTaxAmt);
     final totalSales = invoices.fold<double>(0, (sum, s) => sum + s.totAmt);
     final pending = filtered.where((s) => !s.sent).length;
 
@@ -560,231 +609,110 @@ class _SalesPageState extends State<SalesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
-            title: 'Sales Management',
-            subtitle:
-                'Issue EBM invoices, handle credit notes and submit receipts to RRA VSDC',
-            actions: [
-              OutlinedButton.icon(
-                onPressed: widget.onBack,
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Back'),
-              ),
-              FilledButton.icon(
-                onPressed: _newSale,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New Sale'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
           StatsGrid(
             maxColumns: 3,
             children: [
-              StatCard(
-                title: 'Total Sales',
-                value: formatMoney(totalSales),
-                caption: 'Approved + pending invoices',
-                icon: Icons.payments_outlined,
-                accent: AppColors.navy,
+              KpiCard(
+                title: 'Total Tax (RWF)',
+                value: formatMoney(totalTax, withCurrency: false),
               ),
-              StatCard(
+              KpiCard(
+                title: 'Total (RWF)',
+                value: formatMoney(totalSales, withCurrency: false),
+              ),
+              KpiCard(
                 title: 'Invoices',
-                value: '${invoices.length}',
-                caption: '$creditCount credit note(s) in view',
-                icon: Icons.receipt_long_outlined,
-                accent: AppColors.info,
-              ),
-              StatCard(
-                title: 'Pending Sync',
-                value: '$pending',
-                caption: 'Not yet submitted to RRA',
-                icon: Icons.cloud_upload_outlined,
-                accent: AppColors.warning,
+                value: formatNumber(invoices.length),
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           AppCard(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(16),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.end,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.tune_rounded, size: 17, color: AppColors.muted),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Filter invoices',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.text,
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _resetFilters,
-                      icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                      label: const Text('Reset'),
-                    ),
-                  ],
+                LabeledField(
+                  label: 'Date from',
+                  child: AppDateField(
+                    width: 148,
+                    value: _from,
+                    onChanged: (date) => setState(() => _from = date),
+                  ),
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.end,
-                  children: [
-                    SizedBox(
-                      width: 150,
-                      child: LabeledField(
-                        label: 'Status',
-                        child: AppDropdown<String>(
-                          value: _status,
-                          items: dropdownOptions([
-                            for (final status in AppStore.statusFilters)
-                              (value: status, label: status),
-                          ]),
-                          onChanged: (value) =>
-                              setState(() => _status = value ?? 'All'),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 170,
-                      child: LabeledField(
-                        label: 'Tax Type',
-                        child: AppDropdown<String>(
-                          value: _taxType,
-                          items: dropdownOptions([
-                            for (final type in const ['All', 'A', 'B', 'C', 'D'])
-                              (
-                                value: type,
-                                label: type == 'All'
-                                    ? 'All tax types'
-                                    : taxTypeLabel(type),
-                              ),
-                          ]),
-                          onChanged: (value) =>
-                              setState(() => _taxType = value ?? 'All'),
-                        ),
-                      ),
-                    ),
-                    LabeledField(
-                      label: 'From Date',
-                      child: AppDateField(
-                        value: _from,
-                        onChanged: (date) => setState(() => _from = date),
-                      ),
-                    ),
-                    LabeledField(
-                      label: 'To Date',
-                      child: AppDateField(
-                        value: _to,
-                        onChanged: (date) => setState(() => _to = date),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 210,
-                      child: LabeledField(
-                        label: 'Search',
-                        child: AppInput(
-                          controller: _searchController,
-                          hint: 'Invoice, customer or TIN',
-                          prefixIcon: Icons.search_rounded,
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                    ),
-                  ],
+                LabeledField(
+                  label: 'Date to',
+                  child: AppDateField(
+                    width: 148,
+                    value: _to,
+                    onChanged: (date) => setState(() => _to = date),
+                  ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Divider(height: 1),
+                SizedBox(
+                  width: 190,
+                  child: LabeledField(
+                    label: 'Invoice',
+                    child: AppInput(
+                      controller: _searchController,
+                      hint: 'Search invoice no.',
+                      prefixIcon: Icons.search_rounded,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
                 ),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _showZReport,
-                      icon: const Icon(Icons.summarize_outlined, size: 17),
-                      label: const Text('Z Report'),
+                SizedBox(
+                  width: 140,
+                  child: LabeledField(
+                    label: 'Status',
+                    child: AppDropdown<String>(
+                      value: _status,
+                      items: dropdownOptions([
+                        for (final status in AppStore.statusFilters)
+                          (value: status, label: status),
+                      ]),
+                      onChanged: (value) => setState(() => _status = value ?? 'All'),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: _copySalesReport,
-                      icon: const Icon(Icons.table_chart_outlined, size: 17),
-                      label: const Text('Sales Rpt'),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: () => setState(() {}),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: const Text('Search'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showZReport,
+                  icon: const Icon(Icons.summarize_outlined, size: 18),
+                  label: const Text('Z Report'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: exportSalesReport,
+                  icon: const Icon(Icons.table_chart_outlined, size: 18),
+                  label: const Text('Sales Rpt'),
+                ),
+                Tooltip(
+                  message: pending == 0
+                      ? 'All receipts in view are already sent to RRA'
+                      : '$pending receipt(s) awaiting submission to RRA',
+                  child: OutlinedButton.icon(
+                    onPressed: _sendAll,
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: Text(
+                      pending == 0 ? 'Send to RRA' : 'Send to RRA ($pending)',
                     ),
-                    FilledButton.icon(
-                      onPressed: _sendAll,
-                      icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                      label: const Text('Send to RRA'),
-                    ),
-                    if (pending > 0)
-                      Text(
-                        '$pending invoice(s) awaiting submission',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           AppCard(
             padding: EdgeInsets.zero,
             clip: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Invoices',
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.text,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      PillBadge(
-                        label: '${filtered.length}',
-                        tone: PillTone.neutral,
-                        dense: true,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          '${invoices.length} sales · $creditCount credit notes',
-                          textAlign: TextAlign.right,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                _buildTable(selected: selected, filtered: filtered),
-              ],
-            ),
+            child: _buildTable(selected: selected, filtered: filtered),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           _buildDetail(selected),
         ],
       ),

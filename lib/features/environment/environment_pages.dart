@@ -62,93 +62,92 @@ class _UsersPageState extends State<UsersPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
-            title: 'User Management',
-            subtitle: 'Staff accounts allowed to sign in to this EBM device',
-            actions: [
-              FilledButton.icon(
-                onPressed: () => _openUserDialog(null),
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                label: const Text('New User'),
-              ),
-            ],
+          AppCard(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Staff accounts allowed to sign in to this EBM device',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: () => _openUserDialog(null),
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                  label: const Text('New User'),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           AppCard(
             padding: EdgeInsets.zero,
             clip: true,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: appDataTable(
-                columns: const ['User ID', 'Full Name', 'Role', 'Status', ''],
-                rows: [
-                  for (final user in store.users)
-                    DataRow(
-                      key: ValueKey(user.userId),
-                      cells: [
-                        DataCell(
-                          Text(
-                            user.userId,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        DataCell(
-                          SizedBox(
-                            width: 180,
-                            child: Text(
-                              user.userNm,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+            child: AppTable(
+              minWidth: 660,
+              columns: const [
+                AppTableColumn('User ID', flex: 1.1),
+                AppTableColumn('Full Name', flex: 1.8),
+                AppTableColumn('Role', flex: 1.1),
+                AppTableColumn('Status', flex: 0.9),
+                AppTableColumn('', flex: 1.0),
+              ],
+              rows: [
+                for (final user in store.users)
+                  AppTableRow(
+                    cells: [
+                      appCell(user.userId, bold: true),
+                      appCell(user.userNm),
+                      PillBadge(
+                        label: user.role,
+                        tone: user.role == 'Administrator'
+                            ? PillTone.info
+                            : user.role == 'Manager'
+                                ? PillTone.purple
+                                : PillTone.neutral,
+                        dense: true,
+                      ),
+                      PillBadge(
+                        label: user.useYn ? 'Active' : 'Disabled',
+                        tone: user.useYn ? PillTone.success : PillTone.neutral,
+                        dense: true,
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Edit user',
+                            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: AppColors.info,
                             ),
+                            onPressed: () => _openUserDialog(user),
                           ),
-                        ),
-                        DataCell(
-                          PillBadge(
-                            label: user.role,
-                            tone: user.role == 'Administrator'
-                                ? PillTone.info
-                                : user.role == 'Manager'
-                                    ? PillTone.purple
-                                    : PillTone.neutral,
-                            dense: true,
+                          IconButton(
+                            tooltip: 'Delete user',
+                            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: AppColors.danger,
+                            ),
+                            onPressed: () => _deleteUser(user),
                           ),
-                        ),
-                        DataCell(
-                          PillBadge(
-                            label: user.useYn ? 'Active' : 'Disabled',
-                            tone: user.useYn ? PillTone.success : PillTone.neutral,
-                            dense: true,
-                          ),
-                        ),
-                        DataCell(
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Edit user',
-                                icon: const Icon(
-                                  Icons.edit_outlined,
-                                  size: 18,
-                                  color: AppColors.info,
-                                ),
-                                onPressed: () => _openUserDialog(user),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete user',
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                  color: AppColors.danger,
-                                ),
-                                onPressed: () => _deleteUser(user),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
+                        ],
+                      ),
+                    ],
+                  ),
+              ],
             ),
           ),
         ],
@@ -433,11 +432,6 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(
-            title: 'Change Password',
-            subtitle: 'Update the password you use to sign in on this device',
-          ),
-          const SizedBox(height: 18),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: AppCard(
@@ -655,11 +649,6 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(
-            title: 'System Setting',
-            subtitle: 'Taxpayer identity, device serial and VSDC connection for this client',
-          ),
-          const SizedBox(height: 18),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
             child: AppCard(
@@ -855,21 +844,6 @@ class _CodesPageState extends State<CodesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
-            title: 'Currency Management',
-            subtitle: 'Reference codes synchronised from RRA VSDC (currencies, units, tax and payment codes)',
-            actions: [
-              OutlinedButton.icon(
-                onPressed: () => showAppSnack(
-                  context,
-                  'Code list is up to date (${store.codes.length} codes from the last sync).',
-                ),
-                icon: const Icon(Icons.sync_rounded, size: 18),
-                label: const Text('Sync Codes'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
           AppCard(
             padding: const EdgeInsets.all(16),
             child: Wrap(
@@ -908,6 +882,14 @@ class _CodesPageState extends State<CodesPage> {
                   tone: PillTone.neutral,
                   dense: true,
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => showAppSnack(
+                    context,
+                    'Code list is up to date (${store.codes.length} codes from the last sync).',
+                  ),
+                  icon: const Icon(Icons.sync_rounded, size: 18),
+                  label: const Text('Sync Codes'),
+                ),
               ],
             ),
           ),
@@ -921,46 +903,25 @@ class _CodesPageState extends State<CodesPage> {
                     title: 'No codes found',
                     message: 'Adjust the class filter or search text.',
                   )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: appDataTable(
-                      columns: const ['Class Code', 'Class', 'Code', 'Description'],
-                      rows: [
-                        for (final code in filtered)
-                          DataRow(
-                            cells: [
-                              DataCell(Text(code.clsCd)),
-                              DataCell(
-                                SizedBox(
-                                  width: 190,
-                                  child: Text(
-                                    code.clsNm,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  code.cd,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              DataCell(
-                                SizedBox(
-                                  width: 240,
-                                  child: Text(
-                                    code.cdNm,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
+                : AppTable(
+                    minWidth: 760,
+                    columns: const [
+                      AppTableColumn('Class Code', flex: 1.0),
+                      AppTableColumn('Class', flex: 2.0),
+                      AppTableColumn('Code', flex: 1.2),
+                      AppTableColumn('Description', flex: 3.0),
+                    ],
+                    rows: [
+                      for (final code in filtered)
+                        AppTableRow(
+                          cells: [
+                            appCell(code.clsCd),
+                            appCell(code.clsNm),
+                            appCell(code.cd, bold: true),
+                            appCell(code.cdNm),
+                          ],
+                        ),
+                    ],
                   ),
           ),
         ],

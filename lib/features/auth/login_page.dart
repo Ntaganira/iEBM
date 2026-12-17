@@ -134,9 +134,21 @@ class _LoginPageState extends State<LoginPage> {
       mainAxisSize: MainAxisSize.min,
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: AppCard(
-            padding: const EdgeInsets.all(30),
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Container(
+            padding: const EdgeInsets.all(36),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.border),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x120B295B),
+                  blurRadius: 40,
+                  offset: Offset(0, 16),
+                ),
+              ],
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -144,24 +156,32 @@ class _LoginPageState extends State<LoginPage> {
                 const Text(
                   'Welcome back',
                   style: TextStyle(
-                    fontSize: 25,
+                    fontSize: 30,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.text,
-                    letterSpacing: -0.4,
+                    color: AppColors.navy,
+                    letterSpacing: -0.6,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 const Text(
                   'Sign in to your Smart Invoice Client account',
-                  style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+                  style: TextStyle(fontSize: 15, color: AppColors.muted),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 26),
                 LabeledField(
                   label: 'TIN',
                   child: AppInput(
                     controller: _tinController,
                     readOnly: true,
                     prefixIcon: Icons.business_outlined,
+                    suffix: const Padding(
+                      padding: EdgeInsets.only(left: 8),
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: AppColors.muted,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -207,27 +227,29 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: 14),
                   InlineMessage(message: _error!),
                 ],
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _submit,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 3),
-                      child: Text('Login', style: TextStyle(fontSize: 14.5)),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: _submit,
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text(
+                          'Login',
+                          style: TextStyle(fontSize: 14.5),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: _reset,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 3),
-                      child: Text('Back'),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _reset,
+                        icon: const Icon(Icons.undo_rounded, size: 17),
+                        label: const Text('Back'),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Center(
@@ -236,7 +258,7 @@ class _LoginPageState extends State<LoginPage> {
                     child: const Text('Forgot password?'),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 const Center(
                   child: Text(
                     'Demo account  ·  admin / 1234',
@@ -265,8 +287,8 @@ class _BrandPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final logo = Container(
-      width: compact ? 44 : 56,
-      height: compact ? 44 : 56,
+      width: compact ? 46 : 58,
+      height: compact ? 46 : 58,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: Colors.white,
@@ -297,7 +319,7 @@ class _BrandPanel extends StatelessWidget {
         children: [
           CustomPaint(painter: _RingsPainter()),
           Padding(
-            padding: EdgeInsets.all(compact ? 24 : 44),
+            padding: EdgeInsets.all(compact ? 24 : 48),
             child: compact
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -312,15 +334,16 @@ class _BrandPanel extends StatelessWidget {
                             'Smart Invoice',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 22,
+                              fontSize: 24,
                               fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
                             ),
                           ),
                           Text(
                             'Client',
                             style: TextStyle(
                               color: AppColors.goldBright,
-                              fontSize: 14,
+                              fontSize: 15,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.4,
                             ),
@@ -338,50 +361,55 @@ class _BrandPanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       logo,
-                      const SizedBox(height: 40),
+                      const SizedBox(height: 44),
                       const Text(
                         'Smart Invoice',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 40,
+                          fontSize: 54,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          height: 1.1,
+                          letterSpacing: -1.2,
+                          height: 1.05,
                         ),
                       ),
                       const Text(
                         'Client',
                         style: TextStyle(
                           color: AppColors.goldBright,
-                          fontSize: 40,
+                          fontSize: 54,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          height: 1.15,
+                          letterSpacing: -1.2,
+                          height: 1.08,
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 20),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 430),
+                        constraints: const BoxConstraints(maxWidth: 460),
                         child: Text(
                           'Tax-compliant invoicing for Rwandan businesses. Issue EBM '
                           'receipts, keep your stock aligned and stay ready for VSDC '
                           'submission — every sale, every device.',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.72),
-                            fontSize: 14.5,
-                            height: 1.6,
+                            fontSize: 15,
+                            height: 1.65,
                           ),
                         ),
                       ),
                       const Spacer(),
-                      Wrap(
-                        spacing: 26,
-                        runSpacing: 14,
-                        children: const [
-                          _FeatureChip(icon: Icons.shield_outlined, label: 'Secure sign-in'),
-                          _FeatureChip(icon: Icons.sync_rounded, label: 'Real-time sync'),
-                          _FeatureChip(icon: Icons.verified_outlined, label: 'VAT ready'),
-                        ],
+                      const _FeatureItem(
+                        icon: Icons.shield_outlined,
+                        label: 'Secure sign-in',
+                      ),
+                      const SizedBox(height: 14),
+                      const _FeatureItem(
+                        icon: Icons.sync_rounded,
+                        label: 'Real-time sync',
+                      ),
+                      const SizedBox(height: 14),
+                      const _FeatureItem(
+                        icon: Icons.verified_outlined,
+                        label: 'VAT ready',
                       ),
                     ],
                   ),
@@ -392,8 +420,8 @@ class _BrandPanel extends StatelessWidget {
   }
 }
 
-class _FeatureChip extends StatelessWidget {
-  const _FeatureChip({required this.icon, required this.label});
+class _FeatureItem extends StatelessWidget {
+  const _FeatureItem({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
@@ -404,20 +432,20 @@ class _FeatureChip extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 34,
-          height: 34,
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.1),
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, size: 16, color: Colors.white),
+          child: Icon(icon, size: 18, color: Colors.white),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Text(
           label,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
         ),

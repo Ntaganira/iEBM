@@ -40,21 +40,6 @@ class PurchasesPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
-            title: 'Purchase Management',
-            subtitle: 'Supplier invoices recorded for input VAT (selectTrnsPurchaseList)',
-            actions: [
-              OutlinedButton.icon(
-                onPressed: () => showAppSnack(
-                  context,
-                  'Purchase list is up to date with VSDC.',
-                ),
-                icon: const Icon(Icons.sync_rounded, size: 18),
-                label: const Text('Sync Purchases'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
           StatsGrid(
             maxColumns: 3,
             children: [
@@ -106,69 +91,66 @@ class PurchasesPage extends StatelessWidget {
                         tone: PillTone.neutral,
                         dense: true,
                       ),
+                      const Spacer(),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () => showAppSnack(
+                          context,
+                          'Purchase list is up to date with VSDC.',
+                        ),
+                        icon: const Icon(Icons.sync_rounded, size: 17),
+                        label: const Text('Sync Purchases'),
+                      ),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: appDataTable(
-                    numericColumns: const {4, 5, 6},
+                if (store.purchases.isEmpty)
+                  const EmptyState(
+                    icon: Icons.shopping_cart_outlined,
+                    title: 'No supplier invoices yet',
+                    message: 'Purchases fetched from the RRA VSDC ledger will appear here.',
+                  )
+                else
+                  AppTable(
+                    minWidth: 1020,
                     columns: const [
-                      'Supplier',
-                      'Supplier TIN',
-                      'Invoice No',
-                      'Date',
-                      'Taxable',
-                      'VAT',
-                      'Total',
-                      'Status',
+                      AppTableColumn('Supplier', flex: 2.0),
+                      AppTableColumn('Supplier TIN', flex: 1.25),
+                      AppTableColumn('Invoice No', flex: 1.2),
+                      AppTableColumn('Date', flex: 1.1),
+                      AppTableColumn('Taxable', flex: 1.15, numeric: true),
+                      AppTableColumn('VAT', flex: 1.05, numeric: true),
+                      AppTableColumn('Total', flex: 1.2, numeric: true),
+                      AppTableColumn('Status', flex: 0.95),
                     ],
                     rows: [
                       for (final purchase in store.purchases)
-                        DataRow(
+                        AppTableRow(
                           cells: [
-                            DataCell(
-                              SizedBox(
-                                width: 200,
-                                child: Text(
-                                  purchase.spplrNm,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                            ),
-                            DataCell(Text(purchase.spplrTin)),
-                            DataCell(
-                              Text(
-                                purchase.invcNo,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            DataCell(Text(formatStamp(purchase.pchsDt))),
-                            DataCell(
-                              Text(formatMoney(purchase.taxblAmt, withCurrency: false)),
-                            ),
-                            DataCell(Text(formatMoney(purchase.taxAmt, withCurrency: false))),
-                            DataCell(
-                              Text(
-                                formatMoney(purchase.totAmt),
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            DataCell(
-                              PillBadge(
-                                label: purchase.status,
-                                tone: _statusTone(purchase.status),
-                                dense: true,
-                              ),
+                            appCell(purchase.spplrNm),
+                            appCell(purchase.spplrTin),
+                            appCell(purchase.invcNo, bold: true),
+                            appCell(formatStamp(purchase.pchsDt)),
+                            appCell(formatMoney(purchase.taxblAmt, withCurrency: false)),
+                            appCell(formatMoney(purchase.taxAmt, withCurrency: false)),
+                            appCell(formatMoney(purchase.totAmt), bold: true),
+                            PillBadge(
+                              label: purchase.status,
+                              tone: _statusTone(purchase.status),
+                              dense: true,
                             ),
                           ],
                         ),
                     ],
                   ),
-                ),
               ],
             ),
           ),
@@ -201,11 +183,6 @@ class ImportsPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(
-            title: 'Import Management',
-            subtitle: 'Customs declarations attached to purchase items (selectImportItemList)',
-          ),
-          const SizedBox(height: 18),
           const InlineMessage(
             message:
                 'Import item details received from Rwanda Customs are matched with purchase invoices before VSDC submission.',
@@ -267,59 +244,41 @@ class ImportsPage extends StatelessWidget {
                   ),
                 ),
                 const Divider(height: 1),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: appDataTable(
-                    numericColumns: const {2, 4},
+                if (store.imports.isEmpty)
+                  const EmptyState(
+                    icon: Icons.local_shipping_outlined,
+                    title: 'No import declarations',
+                    message: 'Import items received from Rwanda Customs will appear here.',
+                  )
+                else
+                  AppTable(
+                    minWidth: 880,
                     columns: const [
-                      'Declaration No',
-                      'Item',
-                      'Qty',
-                      'Unit',
-                      'Value',
-                      'Status',
+                      AppTableColumn('Declaration No', flex: 1.6),
+                      AppTableColumn('Item', flex: 2.4),
+                      AppTableColumn('Qty', flex: 0.8, numeric: true),
+                      AppTableColumn('Unit', flex: 0.8),
+                      AppTableColumn('Value', flex: 1.25, numeric: true),
+                      AppTableColumn('Status', flex: 1.0),
                     ],
                     rows: [
                       for (final item in store.imports)
-                        DataRow(
+                        AppTableRow(
                           cells: [
-                            DataCell(
-                              Text(
-                                item.declarationNo,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            DataCell(
-                              SizedBox(
-                                width: 220,
-                                child: Text(
-                                  item.itemNm,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                            ),
-                            DataCell(Text(formatQty(item.qty))),
-                            DataCell(Text(item.unit)),
-                            DataCell(
-                              Text(
-                                formatMoney(item.value),
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            DataCell(
-                              PillBadge(
-                                label: item.status,
-                                tone: _statusTone(item.status),
-                                dense: true,
-                              ),
+                            appCell(item.declarationNo, bold: true),
+                            appCell(item.itemNm),
+                            appCell(formatQty(item.qty)),
+                            appCell(item.unit),
+                            appCell(formatMoney(item.value), bold: true),
+                            PillBadge(
+                              label: item.status,
+                              tone: _statusTone(item.status),
+                              dense: true,
                             ),
                           ],
                         ),
                     ],
                   ),
-                ),
               ],
             ),
           ),
@@ -337,45 +296,22 @@ class ImportsPage extends StatelessWidget {
 class StockPage extends StatelessWidget {
   const StockPage({super.key});
 
-  DataRow _stockRow(Item item) {
+  AppTableRow _stockRow(Item item) {
     final (label, tone) = item.stock <= 0
         ? ('Out of stock', PillTone.danger)
         : item.stock < 25
             ? ('Low stock', PillTone.warning)
             : ('In stock', PillTone.success);
-    return DataRow(
-      key: ValueKey(item.itemCd),
+    return AppTableRow(
       cells: [
-        DataCell(
-          Text(
-            item.itemCd,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
-        DataCell(
-          SizedBox(
-            width: 190,
-            child: Text(
-              item.itemNm,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ),
-        DataCell(Text(item.taxTyCd)),
-        DataCell(Text(item.qtyUnitCd)),
-        DataCell(
-          Text(
-            formatQty(item.stock),
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
-        DataCell(Text(formatMoney(item.dftPrc))),
-        DataCell(
-          Text(formatMoney(item.stock * item.dftPrc, withCurrency: false)),
-        ),
-        DataCell(PillBadge(label: label, tone: tone, dense: true)),
+        appCell(item.itemCd, bold: true),
+        appCell(item.itemNm),
+        appCell(item.taxTyCd),
+        appCell(item.qtyUnitCd),
+        appCell(formatQty(item.stock), bold: true),
+        appCell(formatMoney(item.dftPrc)),
+        appCell(formatMoney(item.stock * item.dftPrc, withCurrency: false)),
+        PillBadge(label: label, tone: tone, dense: true),
       ],
     );
   }
@@ -399,11 +335,6 @@ class StockPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(
-            title: 'Stock Management',
-            subtitle: 'Stock on hand per item — adjusted by invoices and credit notes',
-          ),
-          const SizedBox(height: 18),
           StatsGrid(
             maxColumns: 3,
             children: [
@@ -459,24 +390,21 @@ class StockPage extends StatelessWidget {
                   ),
                 ),
                 const Divider(height: 1),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: appDataTable(
-                    numericColumns: const {4, 5, 6},
-                    columns: const [
-                      'Code',
-                      'Item',
-                      'Tax Type',
-                      'Unit',
-                      'Stock on Hand',
-                      'Unit Price',
-                      'Stock Value',
-                      'Status',
-                    ],
-                    rows: [
-                      for (final item in store.items) _stockRow(item),
-                    ],
-                  ),
+                AppTable(
+                  minWidth: 900,
+                  columns: const [
+                    AppTableColumn('Code', flex: 1.1),
+                    AppTableColumn('Item', flex: 2.2),
+                    AppTableColumn('Tax Type', flex: 0.9),
+                    AppTableColumn('Unit', flex: 0.75),
+                    AppTableColumn('Stock on Hand', flex: 1.05, numeric: true),
+                    AppTableColumn('Unit Price', flex: 1.05, numeric: true),
+                    AppTableColumn('Stock Value', flex: 1.15, numeric: true),
+                    AppTableColumn('Status', flex: 1.0),
+                  ],
+                  rows: [
+                    for (final item in store.items) _stockRow(item),
+                  ],
                 ),
               ],
             ),

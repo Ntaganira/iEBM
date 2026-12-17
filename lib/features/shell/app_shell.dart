@@ -13,7 +13,7 @@ import '../items/items_page.dart';
 import '../operations/operations_pages.dart';
 import '../sales/sales_page.dart';
 
-/// Signed-in application frame: navy sidebar, top breadcrumb bar and the
+/// Signed-in application frame: navy sidebar, two-line top bar and the
 /// active module page.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -26,6 +26,7 @@ class _AppShellState extends State<AppShell> {
   AppSection _section = AppSection.dashboard;
   bool _envExpanded = true;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<SalesPageState> _salesKey = GlobalKey<SalesPageState>();
 
   void _go(AppSection section) {
     setState(() {
@@ -46,6 +47,7 @@ class _AppShellState extends State<AppShell> {
         AppSection.items => const ItemsPage(),
         AppSection.customers => const CustomersPage(),
         AppSection.sales => SalesPage(
+            key: _salesKey,
             onBack: () => _go(AppSection.dashboard),
           ),
         AppSection.purchases => const PurchasesPage(),
@@ -64,13 +66,49 @@ class _AppShellState extends State<AppShell> {
       onToggleEnv: () => setState(() => _envExpanded = !_envExpanded),
     );
 
+    final compactOutlined = Theme.of(context).outlinedButtonTheme.style?.copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          ),
+        );
+    final compactText = Theme.of(context).textButtonTheme.style?.copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          ),
+        );
+
+    final topActions = _section == AppSection.sales
+        ? <Widget>[
+            OutlinedButton.icon(
+              style: compactOutlined,
+              onPressed: () => _salesKey.currentState?.exportVatReport(),
+              icon: const Icon(Icons.download_rounded, size: 17),
+              label: const Text('Export VAT'),
+            ),
+            OutlinedButton.icon(
+              style: compactOutlined,
+              onPressed: () => _salesKey.currentState?.exportSalesReport(),
+              icon: const Icon(Icons.download_rounded, size: 17),
+              label: const Text('Export'),
+            ),
+            TextButton.icon(
+              style: compactText,
+              onPressed: () => _go(AppSection.dashboard),
+              icon: const Icon(Icons.undo_rounded, size: 17),
+              label: const Text('Back'),
+            ),
+          ]
+        : const <Widget>[];
+
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppColors.page,
       drawer: desktop
           ? null
           : Drawer(
-              width: 272,
+              width: 280,
               backgroundColor: AppColors.navy,
               child: SafeArea(child: sidebar),
             ),
@@ -81,10 +119,11 @@ class _AppShellState extends State<AppShell> {
             child: Column(
               children: [
                 _TopBar(
-                  title: _section.crumb,
+                  title: _section.pageTitle,
+                  breadcrumb: _section.breadcrumb,
                   showMenuButton: !desktop,
                   onMenu: () => _scaffoldKey.currentState?.openDrawer(),
-                  onHome: () => _go(AppSection.dashboard),
+                  actions: topActions,
                 ),
                 Expanded(
                   child: KeyedSubtree(
@@ -124,7 +163,7 @@ class _Sidebar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [AppColors.navy, AppColors.navyDeep],
+          colors: [Color(0xFF0C2C60), AppColors.navyDeep],
         ),
       ),
       child: Column(
@@ -149,13 +188,13 @@ class _Sidebar extends StatelessWidget {
                         height: 42,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
+                          color: AppColors.gold,
+                          borderRadius: BorderRadius.circular(11),
                         ),
                         child: const Text(
                           'RRA',
                           style: TextStyle(
-                            color: AppColors.navy,
+                            color: Colors.white,
                             fontWeight: FontWeight.w900,
                             fontSize: 12.5,
                             letterSpacing: 0.5,
@@ -173,18 +212,18 @@ class _Sidebar extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16,
-                                letterSpacing: -0.2,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                                letterSpacing: -0.3,
                               ),
                             ),
                             Text(
                               'Client',
                               style: TextStyle(
                                 color: AppColors.goldBright,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                                 fontSize: 12.5,
-                                letterSpacing: 0.4,
+                                letterSpacing: 0.3,
                               ),
                             ),
                           ],
@@ -199,7 +238,7 @@ class _Sidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: Divider(
-              height: 18,
+              height: 20,
               color: Colors.white.withValues(alpha: 0.08),
             ),
           ),
@@ -218,7 +257,7 @@ class _Sidebar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -307,14 +346,14 @@ class _Sidebar extends StatelessWidget {
                     width: 36,
                     height: 36,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.gold.withValues(alpha: 0.22),
+                    decoration: const BoxDecoration(
+                      color: AppColors.gold,
                       shape: BoxShape.circle,
                     ),
                     child: Text(
                       user.userNm.isEmpty ? '?' : user.userNm.substring(0, 1).toUpperCase(),
                       style: const TextStyle(
-                        color: AppColors.goldBright,
+                        color: Colors.white,
                         fontWeight: FontWeight.w800,
                         fontSize: 14,
                       ),
@@ -332,7 +371,7 @@ class _Sidebar extends StatelessWidget {
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
-                            fontSize: 13,
+                            fontSize: 13.5,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -382,16 +421,21 @@ class _NavTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
-        color: active ? Colors.white.withValues(alpha: 0.1) : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: active ? const Color(0xFF14325F) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(11),
+          side: active
+              ? BorderSide(color: AppColors.gold.withValues(alpha: 0.55))
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
           hoverColor: AppColors.hover,
           splashColor: AppColors.hover,
           highlightColor: AppColors.hover,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
             child: Row(
               children: [
                 Container(
@@ -403,7 +447,7 @@ class _NavTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 9),
-                Icon(icon, size: 18, color: active ? Colors.white : Colors.white60),
+                Icon(icon, size: 19, color: active ? Colors.white : Colors.white70),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -411,8 +455,8 @@ class _NavTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 13.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                       color: active ? Colors.white : Colors.white70,
                     ),
                   ),
@@ -448,16 +492,16 @@ class _SubNavTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: active ? Colors.white.withValues(alpha: 0.1) : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        color: active ? const Color(0xFF14325F) : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
           hoverColor: AppColors.hover,
           splashColor: AppColors.hover,
           highlightColor: AppColors.hover,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(34, 9, 10, 9),
+            padding: const EdgeInsets.fromLTRB(22, 10, 10, 10),
             child: Row(
               children: [
                 Container(
@@ -468,14 +512,14 @@ class _SubNavTile extends StatelessWidget {
                     color: active ? AppColors.goldBright : Colors.white38,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                       color: active ? Colors.white : Colors.white60,
                     ),
@@ -493,15 +537,17 @@ class _SubNavTile extends StatelessWidget {
 class _TopBar extends StatefulWidget {
   const _TopBar({
     required this.title,
+    required this.breadcrumb,
     required this.showMenuButton,
     required this.onMenu,
-    required this.onHome,
+    required this.actions,
   });
 
   final String title;
+  final String breadcrumb;
   final bool showMenuButton;
   final VoidCallback onMenu;
-  final VoidCallback onHome;
+  final List<Widget> actions;
 
   @override
   State<_TopBar> createState() => _TopBarState();
@@ -529,8 +575,9 @@ class _TopBarState extends State<_TopBar> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final showActions = widget.actions.isNotEmpty && width >= 900;
     return Container(
-      height: 64,
+      height: 76,
       padding: EdgeInsets.symmetric(horizontal: width < 600 ? 10 : 24),
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -544,58 +591,70 @@ class _TopBarState extends State<_TopBar> {
               onPressed: widget.onMenu,
               icon: const Icon(Icons.menu_rounded, color: AppColors.navy),
             ),
-          TextButton(
-            onPressed: widget.onHome,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.muted,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            child: const Text('Home'),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 6),
-            child: Text('/', style: TextStyle(color: AppColors.muted, fontSize: 13)),
-          ),
-          Flexible(
-            child: Text(
-              widget.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.text,
-              ),
-            ),
-          ),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.schedule_rounded, size: 14, color: AppColors.muted),
-                const SizedBox(width: 8),
                 Text(
-                  formatClock(_now),
+                  widget.breadcrumb,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.text,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navy,
+                    letterSpacing: -0.4,
                   ),
                 ),
               ],
             ),
           ),
+          if (showActions) ...[
+            const SizedBox(width: 12),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: widget.actions,
+            ),
+          ] else ...[
+            const SizedBox(width: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F7FA),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.schedule_rounded, size: 15, color: AppColors.muted),
+                  const SizedBox(width: 8),
+                  Text(
+                    formatClock(_now),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
