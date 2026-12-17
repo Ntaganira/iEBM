@@ -329,29 +329,44 @@ class _Sidebar extends StatelessWidget {
                   expanded: envExpanded,
                   onTap: onToggleEnv,
                 ),
-                if (envExpanded) ...[
-                  _SubNavTile(
-                    label: 'User Management',
-                    active: section == AppSection.users,
-                    onTap: () => onSelect(AppSection.users),
+                if (envExpanded)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 14, bottom: 6),
+                    child: Container(
+                      padding: const EdgeInsets.only(left: 8),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          left: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.10),
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          _SubNavTile(
+                            label: 'User Management',
+                            active: section == AppSection.users,
+                            onTap: () => onSelect(AppSection.users),
+                          ),
+                          _SubNavTile(
+                            label: 'Change Password',
+                            active: section == AppSection.changePassword,
+                            onTap: () => onSelect(AppSection.changePassword),
+                          ),
+                          _SubNavTile(
+                            label: 'System Setting',
+                            active: section == AppSection.settings,
+                            onTap: () => onSelect(AppSection.settings),
+                          ),
+                          _SubNavTile(
+                            label: 'Currency Management',
+                            active: section == AppSection.codes,
+                            onTap: () => onSelect(AppSection.codes),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  _SubNavTile(
-                    label: 'Change Password',
-                    active: section == AppSection.changePassword,
-                    onTap: () => onSelect(AppSection.changePassword),
-                  ),
-                  _SubNavTile(
-                    label: 'System Setting',
-                    active: section == AppSection.settings,
-                    onTap: () => onSelect(AppSection.settings),
-                  ),
-                  _SubNavTile(
-                    label: 'Currency Management',
-                    active: section == AppSection.codes,
-                    onTap: () => onSelect(AppSection.codes),
-                  ),
-                  const SizedBox(height: 6),
-                ],
                 _NavTile(
                   icon: Icons.category_outlined,
                   label: 'Item Management',
@@ -550,10 +565,15 @@ class _SubNavTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Material(
         color: active ? const Color(0xFF14325F) : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(9),
+          side: active
+              ? BorderSide(color: AppColors.gold.withValues(alpha: 0.45))
+              : BorderSide.none,
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -561,31 +581,19 @@ class _SubNavTile extends StatelessWidget {
           splashColor: AppColors.hover,
           highlightColor: AppColors.hover,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 10, 10, 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: active ? AppColors.goldBright : Colors.white38,
-                  ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? Colors.white : Colors.white60,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? Colors.white : Colors.white60,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
