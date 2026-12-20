@@ -270,30 +270,25 @@ class _CustomerDialogState extends State<_CustomerDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
+                      FormRow(
+                        flex: const [1, 2],
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Customer TIN',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _tin,
-                                hint: 'TIN or NA for walk-in',
-                                prefixIcon: Icons.badge_outlined,
-                              ),
+                          LabeledField(
+                            label: 'Customer TIN',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _tin,
+                              hint: 'TIN or NA for walk-in',
+                              prefixIcon: Icons.badge_outlined,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: LabeledField(
-                              label: 'Customer Name',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _name,
-                                hint: 'Registered trading name',
-                                prefixIcon: Icons.storefront_outlined,
-                              ),
+                          LabeledField(
+                            label: 'Customer Name',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _name,
+                              hint: 'Registered trading name',
+                              prefixIcon: Icons.storefront_outlined,
                             ),
                           ),
                         ],
@@ -308,27 +303,22 @@ class _CustomerDialogState extends State<_CustomerDialog> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      FormRow(
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Phone',
-                              child: AppInput(
-                                controller: _tel,
-                                hint: '+250 …',
-                                prefixIcon: Icons.phone_outlined,
-                              ),
+                          LabeledField(
+                            label: 'Phone',
+                            child: AppInput(
+                              controller: _tel,
+                              hint: '+250 …',
+                              prefixIcon: Icons.phone_outlined,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Email',
-                              child: AppInput(
-                                controller: _email,
-                                hint: 'name@example.rw',
-                                prefixIcon: Icons.mail_outline_rounded,
-                              ),
+                          LabeledField(
+                            label: 'Email',
+                            child: AppInput(
+                              controller: _email,
+                              hint: 'name@example.rw',
+                              prefixIcon: Icons.mail_outline_rounded,
                             ),
                           ),
                         ],

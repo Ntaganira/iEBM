@@ -7,6 +7,7 @@ import '../../data/app_store.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
+import '../customers/customer_picker.dart';
 import 'sale_status_badge.dart';
 
 const _paymentTypes = ['01', '02', '03', '04', '05'];
@@ -201,10 +202,15 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
     final summary = TaxEngine.summarize([
       for (final draft in _drafts) (taxType: draft.item.taxTyCd, line: draft.line),
     ]);
-    final customerValue = (_custNo != null &&
-            store.customers.any((c) => c.custNo == _custNo))
-        ? _custNo!
-        : (store.customers.isEmpty ? '' : store.customers.first.custNo);
+    Customer? selectedCustomer;
+    for (final candidate in store.customers) {
+      if (candidate.custNo == _custNo) {
+        selectedCustomer = candidate;
+        break;
+      }
+    }
+    selectedCustomer ??=
+        store.customers.isEmpty ? null : store.customers.first;
     final itemValue = store.items.any((i) => i.itemCd == _itemCd)
         ? _itemCd
         : (store.items.isEmpty ? '' : store.items.first.itemCd);
@@ -233,41 +239,28 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      FormRow(
+                        flex: const [3, 2],
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Customer',
-                              isRequired: true,
-                              child: AppDropdown<String>(
-                                value: customerValue,
-                                items: dropdownOptions([
-                                  for (final customer in store.customers)
-                                    (
-                                      value: customer.custNo,
-                                      label: '${customer.custNm} (${customer.custTin})',
-                                    ),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _custNo = value),
-                              ),
+                          LabeledField(
+                            label: 'Customer',
+                            isRequired: true,
+                            child: CustomerPickerField(
+                              customer: selectedCustomer,
+                              onChanged: (customer) =>
+                                  setState(() => _custNo = customer.custNo),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 160,
-                            child: LabeledField(
-                              label: 'Payment Type',
-                              child: AppDropdown<String>(
-                                value: _pmtTyCd,
-                                items: dropdownOptions([
-                                  for (final code in _paymentTypes)
-                                    (value: code, label: paymentTypeLabel(code)),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _pmtTyCd = value ?? '01'),
-                              ),
+                          LabeledField(
+                            label: 'Payment Type',
+                            child: AppDropdown<String>(
+                              value: _pmtTyCd,
+                              items: dropdownOptions([
+                                for (final code in _paymentTypes)
+                                  (value: code, label: paymentTypeLabel(code)),
+                              ]),
+                              onChanged: (value) =>
+                                  setState(() => _pmtTyCd = value ?? '01'),
                             ),
                           ),
                         ],
@@ -275,37 +268,33 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                       const SizedBox(height: 14),
                       LabeledField(
                         label: 'Add item',
-                        child: Row(
+                        child: FormRow(
+                          flex: const [3, 1, 1],
+                          spacing: 10,
+                          breakpoint: 440,
                           children: [
-                            Expanded(
-                              child: AppDropdown<String>(
-                                value: itemValue,
-                                items: dropdownOptions([
-                                  for (final item in store.items)
-                                    (
-                                      value: item.itemCd,
-                                      label:
-                                          '${item.itemNm} · ${formatMoney(item.dftPrc)} · stock ${formatQty(item.stock)}',
-                                    ),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _itemCd = value ?? ''),
-                              ),
+                            AppDropdown<String>(
+                              value: itemValue,
+                              items: dropdownOptions([
+                                for (final item in store.items)
+                                  (
+                                    value: item.itemCd,
+                                    label:
+                                        '${item.itemNm} · ${formatMoney(item.dftPrc)} · stock ${formatQty(item.stock)}',
+                                  ),
+                              ]),
+                              onChanged: (value) =>
+                                  setState(() => _itemCd = value ?? ''),
                             ),
-                            const SizedBox(width: 10),
-                            SizedBox(
-                              width: 96,
-                              child: AppInput(
-                                controller: _qtyController,
-                                hint: 'Qty',
-                                keyboardType: const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                                textInputAction: TextInputAction.done,
-                                onSubmitted: (_) => _addLine(),
+                            AppInput(
+                              controller: _qtyController,
+                              hint: 'Qty',
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
                               ),
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _addLine(),
                             ),
-                            const SizedBox(width: 10),
                             FilledButton.icon(
                               onPressed: store.items.isEmpty ? null : _addLine,
                               icon: const Icon(Icons.add_rounded, size: 18),
@@ -909,6 +898,14 @@ class _ModifySaleDialogState extends State<ModifySaleDialog> {
       }
     }
     if (customer == null) {
+      for (final option in store.customers) {
+        if (option.custNo == _custNo) {
+          customer = option;
+          break;
+        }
+      }
+    }
+    if (customer == null) {
       setState(() => _error = 'Select a customer.');
       return;
     }
@@ -929,6 +926,13 @@ class _ModifySaleDialogState extends State<ModifySaleDialog> {
 
   @override
   Widget build(BuildContext context) {
+    Customer? selectedCustomer;
+    for (final option in _customerOptions) {
+      if (option.custNo == _custNo) {
+        selectedCustomer = option;
+        break;
+      }
+    }
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
@@ -956,16 +960,16 @@ class _ModifySaleDialogState extends State<ModifySaleDialog> {
                       LabeledField(
                         label: 'Customer',
                         isRequired: true,
-                        child: AppDropdown<String>(
-                          value: _custNo,
-                          items: dropdownOptions([
-                            for (final customer in _customerOptions)
-                              (
-                                value: customer.custNo,
-                                label: '${customer.custNm} (${customer.custTin})',
-                              ),
-                          ]),
-                          onChanged: (value) => setState(() => _custNo = value ?? ''),
+                        child: CustomerPickerField(
+                          customer: selectedCustomer,
+                          onChanged: (customer) => setState(() {
+                            _custNo = customer.custNo;
+                            if (!_customerOptions.any(
+                              (option) => option.custNo == customer.custNo,
+                            )) {
+                              _customerOptions.add(customer);
+                            }
+                          }),
                         ),
                       ),
                       const SizedBox(height: 14),

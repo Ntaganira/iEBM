@@ -113,48 +113,70 @@ class _DashboardPageState extends State<DashboardPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              SizedBox(
-                width: 190,
-                child: LabeledField(
-                  label: 'Tax Type',
-                  child: AppDropdown<String>(
-                    value: _taxType,
-                    items: dropdownOptions([
-                      for (final type in const ['All', 'A', 'B', 'C', 'D'])
-                        (
-                          value: type,
-                          label: type == 'All' ? 'All tax types' : taxTypeLabel(type),
-                        ),
-                    ]),
-                    onChanged: (value) => setState(() => _taxType = value ?? 'All'),
-                  ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 900;
+              final taxType = LabeledField(
+                label: 'Tax Type',
+                child: AppDropdown<String>(
+                  value: _taxType,
+                  items: dropdownOptions([
+                    for (final type in const ['All', 'A', 'B', 'C', 'D'])
+                      (
+                        value: type,
+                        label: type == 'All' ? 'All tax types' : taxTypeLabel(type),
+                      ),
+                  ]),
+                  onChanged: (value) => setState(() => _taxType = value ?? 'All'),
                 ),
-              ),
-              LabeledField(
+              );
+              final from = LabeledField(
                 label: 'From',
                 child: AppDateField(
                   value: _from,
+                  width: wide ? null : 160,
                   onChanged: (date) => setState(() => _from = date),
                 ),
-              ),
-              LabeledField(
+              );
+              final to = LabeledField(
                 label: 'To',
                 child: AppDateField(
                   value: _to,
+                  width: wide ? null : 160,
                   onChanged: (date) => setState(() => _to = date),
                 ),
-              ),
-              FilledButton.icon(
+              );
+              final search = FilledButton.icon(
                 onPressed: () => setState(() {}),
                 icon: const Icon(Icons.search_rounded, size: 18),
                 label: const Text('Search'),
-              ),
-            ],
+              );
+              if (wide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: taxType),
+                    const SizedBox(width: 12),
+                    Expanded(child: from),
+                    const SizedBox(width: 12),
+                    Expanded(child: to),
+                    const SizedBox(width: 12),
+                    search,
+                  ],
+                );
+              }
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                children: [
+                  SizedBox(width: 190, child: taxType),
+                  from,
+                  to,
+                  search,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 20),
           StatsGrid(maxColumns: 3, children: stats),
@@ -166,25 +188,28 @@ class _DashboardPageState extends State<DashboardPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 14, 10),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
                   child: Row(
                     children: [
                       const Expanded(
                         child: Text(
                           'Recent transactions',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 15.5,
+                            fontSize: 17,
                             fontWeight: FontWeight.w800,
                             color: AppColors.navy,
                             letterSpacing: -0.2,
                           ),
                         ),
                       ),
+                      const SizedBox(width: 12),
                       OutlinedButton(
                         onPressed: widget.onOpenSales,
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                           textStyle: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,

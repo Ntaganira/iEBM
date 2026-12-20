@@ -1,6 +1,7 @@
 /// Top-level modules reachable from the sidebar.
 enum AppSection {
   dashboard,
+  pos,
   users,
   changePassword,
   settings,
@@ -17,6 +18,7 @@ extension AppSectionInfo on AppSection {
   /// Large page title shown in the top bar (mockup style).
   String get pageTitle => switch (this) {
         AppSection.dashboard => 'Dashboard',
+        AppSection.pos => 'Point of Sale (POS)',
         AppSection.users => 'User Management',
         AppSection.changePassword => 'Change Password',
         AppSection.settings => 'System Setting',
@@ -32,6 +34,7 @@ extension AppSectionInfo on AppSection {
   /// Small breadcrumb line above the page title.
   String get breadcrumb => switch (this) {
         AppSection.dashboard => 'Home',
+        AppSection.pos => 'Home / Sales',
         AppSection.sales => 'Home / Sales',
         AppSection.items => 'Home / Items',
         AppSection.customers => 'Home / Customers',

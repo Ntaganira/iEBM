@@ -379,7 +379,7 @@ class SalesPageState extends State<SalesPage> {
       (label: 'Customer', value: sale.custNm),
       (label: 'Tax Amount', value: formatMoney(sale.totTaxAmt)),
       (
-        label: 'Total Amount (net)',
+        label: 'Total Amount',
         value: formatMoney(sale.totTaxblAmt - sale.totTaxAmt),
       ),
       (label: 'Total Amount (incl. tax)', value: formatMoney(sale.totAmt)),
@@ -423,6 +423,13 @@ class SalesPageState extends State<SalesPage> {
         sale.salesSttsCd != '05';
     final canModify = !sale.sent;
 
+    final primaryStyle = FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      minimumSize: const Size(0, 44),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+    );
     final goldStyle = FilledButton.styleFrom(
       backgroundColor: const Color(0xFFB6924B),
       foregroundColor: Colors.white,
@@ -471,6 +478,12 @@ class SalesPageState extends State<SalesPage> {
         ),
         icon: const Icon(Icons.note_add_outlined, size: 17),
         label: const Text('Debit Note'),
+      ),
+      FilledButton.icon(
+        style: primaryStyle,
+        onPressed: _newSale,
+        icon: const Icon(Icons.add_rounded, size: 17),
+        label: const Text('New'),
       ),
       OutlinedButton.icon(
         style: outlinedStyle,
@@ -567,6 +580,99 @@ class SalesPageState extends State<SalesPage> {
     );
   }
 
+  Widget _buildFilterCard() {
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 920;
+          final from = LabeledField(
+            label: 'Date from',
+            child: AppDateField(
+              width: wide ? null : 148,
+              value: _from,
+              onChanged: (date) => setState(() => _from = date),
+            ),
+          );
+          final to = LabeledField(
+            label: 'Date to',
+            child: AppDateField(
+              width: wide ? null : 148,
+              value: _to,
+              onChanged: (date) => setState(() => _to = date),
+            ),
+          );
+          final invoice = LabeledField(
+            label: 'Invoice',
+            child: AppInput(
+              controller: _searchController,
+              hint: 'Search invoice no.',
+              prefixIcon: Icons.search_rounded,
+              onChanged: (_) => setState(() {}),
+            ),
+          );
+          final status = LabeledField(
+            label: 'Status',
+            child: AppDropdown<String>(
+              value: _status,
+              items: dropdownOptions([
+                for (final item in AppStore.statusFilters)
+                  (value: item, label: item),
+              ]),
+              onChanged: (value) => setState(() => _status = value ?? 'All'),
+            ),
+          );
+          final actions = <Widget>[
+            FilledButton.icon(
+              onPressed: () => setState(() {}),
+              icon: const Icon(Icons.search_rounded, size: 18),
+              label: const Text('Search'),
+            ),
+            OutlinedButton(
+              onPressed: _showZReport,
+              child: const Text('Z Report'),
+            ),
+            OutlinedButton(
+              onPressed: exportSalesReport,
+              child: const Text('Sales Rpt'),
+            ),
+          ];
+          if (wide) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                SizedBox(width: 144, child: from),
+                const SizedBox(width: 12),
+                SizedBox(width: 144, child: to),
+                const SizedBox(width: 12),
+                Expanded(child: invoice),
+                const SizedBox(width: 12),
+                SizedBox(width: 132, child: status),
+                const SizedBox(width: 12),
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  actions[i],
+                ],
+              ],
+            );
+          }
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              from,
+              to,
+              SizedBox(width: 190, child: invoice),
+              SizedBox(width: 140, child: status),
+              ...actions,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
@@ -611,63 +717,7 @@ class SalesPageState extends State<SalesPage> {
             ],
           ),
           const SizedBox(height: 16),
-          AppCard(
-            padding: const EdgeInsets.all(16),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              children: [
-                LabeledField(
-                  label: 'Date from',
-                  child: AppDateField(
-                    width: 148,
-                    value: _from,
-                    onChanged: (date) => setState(() => _from = date),
-                  ),
-                ),
-                LabeledField(
-                  label: 'Date to',
-                  child: AppDateField(
-                    width: 148,
-                    value: _to,
-                    onChanged: (date) => setState(() => _to = date),
-                  ),
-                ),
-                SizedBox(
-                  width: 190,
-                  child: LabeledField(
-                    label: 'Invoice',
-                    child: AppInput(
-                      controller: _searchController,
-                      hint: 'Search invoice no.',
-                      prefixIcon: Icons.search_rounded,
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 140,
-                  child: LabeledField(
-                    label: 'Status',
-                    child: AppDropdown<String>(
-                      value: _status,
-                      items: dropdownOptions([
-                        for (final status in AppStore.statusFilters)
-                          (value: status, label: status),
-                      ]),
-                      onChanged: (value) => setState(() => _status = value ?? 'All'),
-                    ),
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: () => setState(() {}),
-                  icon: const Icon(Icons.search_rounded, size: 18),
-                  label: const Text('Search'),
-                ),
-              ],
-            ),
-          ),
+          _buildFilterCard(),
           const SizedBox(height: 16),
           AppCard(
             padding: EdgeInsets.zero,

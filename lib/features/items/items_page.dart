@@ -304,28 +304,23 @@ class _ItemDialogState extends State<_ItemDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
+                      FormRow(
+                        flex: const [1, 2],
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Item Code',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _code,
-                                hint: 'e.g. RW1010111000001',
-                              ),
+                          LabeledField(
+                            label: 'Item Code',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _code,
+                              hint: 'e.g. RW1010111000001',
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: LabeledField(
-                              label: 'Item Name',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _name,
-                                hint: 'e.g. Drinking Water 1L',
-                              ),
+                          LabeledField(
+                            label: 'Item Name',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _name,
+                              hint: 'e.g. Drinking Water 1L',
                             ),
                           ),
                         ],
@@ -340,93 +335,79 @@ class _ItemDialogState extends State<_ItemDialog> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      FormRow(
+                        spacing: 10,
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Tax Type',
-                              child: AppDropdown<String>(
-                                value: _taxTyCd,
-                                items: dropdownOptions([
-                                  for (final type in taxTypes)
-                                    (value: type, label: taxTypeLabel(type)),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _taxTyCd = value ?? 'B'),
-                              ),
+                          LabeledField(
+                            label: 'Tax Type',
+                            child: AppDropdown<String>(
+                              value: _taxTyCd,
+                              items: dropdownOptions([
+                                for (final type in taxTypes)
+                                  (value: type, label: taxTypeLabel(type)),
+                              ]),
+                              onChanged: (value) =>
+                                  setState(() => _taxTyCd = value ?? 'B'),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Qty Unit',
-                              child: AppDropdown<String>(
-                                value: _qtyUnitCd,
-                                items: dropdownOptions([
-                                  for (final unit in qtyUnits)
-                                    (value: unit, label: unit),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _qtyUnitCd = value ?? 'U'),
-                              ),
+                          LabeledField(
+                            label: 'Qty Unit',
+                            child: AppDropdown<String>(
+                              value: _qtyUnitCd,
+                              items: dropdownOptions([
+                                for (final unit in qtyUnits)
+                                  (value: unit, label: unit),
+                              ]),
+                              onChanged: (value) =>
+                                  setState(() => _qtyUnitCd = value ?? 'U'),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Pkg Unit',
-                              child: AppDropdown<String>(
-                                value: _pkgUnitCd,
-                                items: dropdownOptions([
-                                  for (final unit in pkgUnits)
-                                    (value: unit, label: unit),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _pkgUnitCd = value ?? 'NT'),
-                              ),
+                          LabeledField(
+                            label: 'Pkg Unit',
+                            child: AppDropdown<String>(
+                              value: _pkgUnitCd,
+                              items: dropdownOptions([
+                                for (final unit in pkgUnits)
+                                  (value: unit, label: unit),
+                              ]),
+                              onChanged: (value) =>
+                                  setState(() => _pkgUnitCd = value ?? 'NT'),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      FormRow(
+                        spacing: 10,
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Default Price (RWF)',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _prc,
-                                hint: '0',
-                                keyboardType: const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
+                          LabeledField(
+                            label: 'Default Price (RWF)',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _prc,
+                              hint: '0',
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'RRP (RWF)',
-                              child: AppInput(
-                                controller: _rrp,
-                                hint: '0',
-                                keyboardType: const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
+                          LabeledField(
+                            label: 'RRP (RWF)',
+                            child: AppInput(
+                              controller: _rrp,
+                              hint: '0',
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Stock',
-                              child: AppInput(
-                                controller: _stock,
-                                hint: '0',
-                                keyboardType: const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
+                          LabeledField(
+                            label: 'Stock',
+                            child: AppInput(
+                              controller: _stock,
+                              hint: '0',
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
                               ),
                             ),
                           ),

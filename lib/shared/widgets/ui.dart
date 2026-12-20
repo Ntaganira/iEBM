@@ -92,7 +92,7 @@ class AppCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: color ?? Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor ?? AppColors.border),
         boxShadow: const [
           BoxShadow(
@@ -120,7 +120,7 @@ class StatCard extends StatelessWidget {
     this.captionLeading,
     this.icon,
     this.accent = AppColors.navy,
-    this.height = 166,
+    this.height = 170,
   });
 
   final String title;
@@ -154,7 +154,7 @@ class StatCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: _kSoftText,
+                        color: Color(0xFF42526B),
                         height: 1.25,
                       ),
                     ),
@@ -194,7 +194,7 @@ class StatCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 28,
+                      fontSize: 30,
                       fontWeight: FontWeight.w800,
                       color: AppColors.navy,
                       letterSpacing: -0.6,
@@ -331,6 +331,7 @@ class AppInput extends StatelessWidget {
   const AppInput({
     super.key,
     this.controller,
+    this.focusNode,
     this.hint,
     this.prefixIcon,
     this.suffix,
@@ -345,6 +346,7 @@ class AppInput extends StatelessWidget {
   });
 
   final TextEditingController? controller;
+  final FocusNode? focusNode;
   final String? hint;
   final IconData? prefixIcon;
   final Widget? suffix;
@@ -361,6 +363,7 @@ class AppInput extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       readOnly: readOnly,
       obscureText: obscureText,
       autofocus: autofocus,
@@ -466,7 +469,9 @@ class AppDateField extends StatelessWidget {
   final DateTime? value;
   final ValueChanged<DateTime> onChanged;
   final String placeholder;
-  final double width;
+
+  /// Fixed width; pass `null` inside an [Expanded] to fill the available space.
+  final double? width;
 
   Future<void> _pick(BuildContext context) async {
     final now = DateTime.now();
@@ -590,16 +595,15 @@ class AppTable extends StatelessWidget {
                     ? Alignment.centerRight
                     : Alignment.centerLeft,
                 child: Text(
-                  columns[i].label.toUpperCase(),
+                  columns[i].label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign:
                       columns[i].numeric ? TextAlign.right : TextAlign.left,
                   style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                     color: _kSoftText,
-                    letterSpacing: 0.6,
                   ),
                 ),
               ),
@@ -1079,6 +1083,54 @@ class StatsGrid extends StatelessWidget {
           children: [
             for (final child in children)
               SizedBox(width: itemWidth, child: child),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Lays form fields out side by side on wide layouts and stacks them on
+/// narrow ones, so dialogs and settings forms stay usable on phones.
+class FormRow extends StatelessWidget {
+  const FormRow({
+    super.key,
+    required this.children,
+    this.flex = const [],
+    this.spacing = 12,
+    this.breakpoint = 520,
+  });
+
+  final List<Widget> children;
+  final List<int> flex;
+  final double spacing;
+  final double breakpoint;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < breakpoint) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) SizedBox(height: spacing),
+                children[i],
+              ],
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) SizedBox(width: spacing),
+              Expanded(
+                flex: i < flex.length ? flex[i] : 1,
+                child: children[i],
+              ),
+            ],
           ],
         );
       },

@@ -85,10 +85,13 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  static const String _footer =
+      'Smart Invoice Client · © Rwanda Revenue Authority';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: const Color(0xFFF5F7FA),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 980;
@@ -98,16 +101,31 @@ class _LoginPageState extends State<LoginPage> {
                 const Expanded(flex: 10, child: _BrandPanel()),
                 Expanded(
                   flex: 11,
-                  child: SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(32),
-                          child: _buildFormColumn(context),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, inner) => SingleChildScrollView(
+                            padding: const EdgeInsets.all(32),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: inner.maxHeight - 64,
+                              ),
+                              child: Center(
+                                child: _buildFormCard(context, dense: false),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 24),
+                        child: Text(
+                          _footer,
+                          style: TextStyle(fontSize: 12, color: AppColors.muted),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -116,10 +134,18 @@ class _LoginPageState extends State<LoginPage> {
           return SingleChildScrollView(
             child: Column(
               children: [
-                const SizedBox(height: 290, child: _BrandPanel(compact: true)),
+                const SizedBox(height: 250, child: _BrandPanel(compact: true)),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
-                  child: Center(child: _buildFormColumn(context)),
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                  child: Center(child: _buildFormCard(context, dense: true)),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 24),
+                  child: Text(
+                    _footer,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
                 ),
               ],
             ),
@@ -129,14 +155,11 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  Widget _buildFormColumn(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+  Widget _buildFormCard(BuildContext context, {required bool dense}) {
+    return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
           child: Container(
-            padding: const EdgeInsets.all(36),
+            padding: EdgeInsets.all(dense ? 24 : 36),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(20),
@@ -268,14 +291,7 @@ class _LoginPageState extends State<LoginPage> {
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 18),
-        const Text(
-          'Smart Invoice Client · © Rwanda Revenue Authority',
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
-        ),
-      ],
-    );
+        );
   }
 }
 
@@ -321,47 +337,61 @@ class _BrandPanel extends StatelessWidget {
           Padding(
             padding: EdgeInsets.all(compact ? 24 : 48),
             child: compact
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      logo,
-                      const SizedBox(width: 14),
-                      const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                ? LayoutBuilder(
+                    builder: (context, constraints) {
+                      final showTagline = constraints.maxWidth >= 560;
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Text(
-                            'Smart Invoice',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
+                          logo,
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Smart Invoice',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                                Text(
+                                  'Client',
+                                  style: TextStyle(
+                                    color: AppColors.goldBright,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            'Client',
-                            style: TextStyle(
-                              color: AppColors.goldBright,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.4,
+                          if (showTagline) ...[
+                            const SizedBox(width: 16),
+                            Text(
+                              'Secure · Real-time · VAT ready',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.7),
+                                fontSize: 11.5,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
-                      ),
-                      const Spacer(),
-                      Text(
-                        'Secure · Real-time · VAT ready',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11.5),
-                      ),
-                    ],
+                      );
+                    },
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       logo,
-                      const SizedBox(height: 44),
+                      const Spacer(flex: 4),
                       const Text(
                         'Smart Invoice',
                         style: TextStyle(
@@ -396,20 +426,24 @@ class _BrandPanel extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const Spacer(),
-                      const _FeatureItem(
-                        icon: Icons.shield_outlined,
-                        label: 'Secure sign-in',
-                      ),
-                      const SizedBox(height: 14),
-                      const _FeatureItem(
-                        icon: Icons.sync_rounded,
-                        label: 'Real-time sync',
-                      ),
-                      const SizedBox(height: 14),
-                      const _FeatureItem(
-                        icon: Icons.verified_outlined,
-                        label: 'VAT ready',
+                      const Spacer(flex: 6),
+                      const Wrap(
+                        spacing: 32,
+                        runSpacing: 14,
+                        children: [
+                          _FeatureItem(
+                            icon: Icons.verified_user_outlined,
+                            label: 'Secure sign-in',
+                          ),
+                          _FeatureItem(
+                            icon: Icons.sync_rounded,
+                            label: 'Real-time sync',
+                          ),
+                          _FeatureItem(
+                            icon: Icons.description_outlined,
+                            label: 'VAT ready',
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -431,22 +465,14 @@ class _FeatureItem extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, size: 18, color: Colors.white),
-        ),
-        const SizedBox(width: 12),
+        Icon(icon, size: 19, color: Colors.white.withValues(alpha: 0.85)),
+        const SizedBox(width: 8),
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.9),
             fontSize: 14,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],

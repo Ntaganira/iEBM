@@ -248,69 +248,59 @@ class _UserDialogState extends State<_UserDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
+                      FormRow(
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'User ID',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _userId,
-                                hint: 'e.g. cashier2',
-                                prefixIcon: Icons.person_outline_rounded,
-                              ),
+                          LabeledField(
+                            label: 'User ID',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _userId,
+                              hint: 'e.g. cashier2',
+                              prefixIcon: Icons.person_outline_rounded,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Full Name',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _userNm,
-                                hint: 'Display name',
-                              ),
+                          LabeledField(
+                            label: 'Full Name',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _userNm,
+                              hint: 'Display name',
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      FormRow(
                         children: [
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Role',
-                              child: AppDropdown<String>(
-                                value: _role,
-                                items: dropdownOptions([
-                                  for (final role in roleOptions)
-                                    (value: role, label: role),
-                                ]),
-                                onChanged: (value) =>
-                                    setState(() => _role = value ?? 'Cashier'),
-                              ),
+                          LabeledField(
+                            label: 'Role',
+                            child: AppDropdown<String>(
+                              value: _role,
+                              items: dropdownOptions([
+                                for (final role in roleOptions)
+                                  (value: role, label: role),
+                              ]),
+                              onChanged: (value) =>
+                                  setState(() => _role = value ?? 'Cashier'),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: LabeledField(
-                              label: 'Password',
-                              isRequired: true,
-                              child: AppInput(
-                                controller: _pwd,
-                                hint: 'Minimum 4 characters',
-                                prefixIcon: Icons.lock_outline_rounded,
-                                obscureText: _obscure,
-                                suffix: IconButton(
-                                  tooltip: _obscure ? 'Show password' : 'Hide password',
-                                  onPressed: () =>
-                                      setState(() => _obscure = !_obscure),
-                                  icon: Icon(
-                                    _obscure
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                    size: 19,
-                                  ),
+                          LabeledField(
+                            label: 'Password',
+                            isRequired: true,
+                            child: AppInput(
+                              controller: _pwd,
+                              hint: 'Minimum 4 characters',
+                              prefixIcon: Icons.lock_outline_rounded,
+                              obscureText: _obscure,
+                              suffix: IconButton(
+                                tooltip: _obscure ? 'Show password' : 'Hide password',
+                                onPressed: () =>
+                                    setState(() => _obscure = !_obscure),
+                                icon: Icon(
+                                  _obscure
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 19,
                                 ),
                               ),
                             ),
@@ -660,47 +650,37 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: [
                   const _SectionLabel('Taxpayer & Branch'),
                   const SizedBox(height: 12),
-                  Row(
+                  FormRow(
                     children: [
-                      Expanded(
-                        child: LabeledField(
-                          label: 'TIN',
-                          isRequired: true,
-                          child: AppInput(
-                            controller: _tin,
-                            hint: '9-digit taxpayer number',
-                            prefixIcon: Icons.business_outlined,
-                          ),
+                      LabeledField(
+                        label: 'TIN',
+                        isRequired: true,
+                        child: AppInput(
+                          controller: _tin,
+                          hint: '9-digit taxpayer number',
+                          prefixIcon: Icons.business_outlined,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: LabeledField(
-                          label: 'Branch ID',
-                          child: AppInput(
-                            controller: _bhfId,
-                            hint: '00',
-                            prefixIcon: Icons.store_mall_directory_outlined,
-                          ),
+                      LabeledField(
+                        label: 'Branch ID',
+                        child: AppInput(
+                          controller: _bhfId,
+                          hint: '00',
+                          prefixIcon: Icons.store_mall_directory_outlined,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
-                  Row(
+                  FormRow(
                     children: [
-                      Expanded(
-                        child: LabeledField(
-                          label: 'Taxpayer Name',
-                          child: AppInput(controller: _taxprNm, hint: 'Registered taxpayer name'),
-                        ),
+                      LabeledField(
+                        label: 'Taxpayer Name',
+                        child: AppInput(controller: _taxprNm, hint: 'Registered taxpayer name'),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: LabeledField(
-                          label: 'Branch Name',
-                          child: AppInput(controller: _bhfNm, hint: 'e.g. Head Office'),
-                        ),
+                      LabeledField(
+                        label: 'Branch Name',
+                        child: AppInput(controller: _bhfNm, hint: 'e.g. Head Office'),
                       ),
                     ],
                   ),
@@ -710,29 +690,24 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const _SectionLabel('Device & VSDC Connection'),
                   const SizedBox(height: 12),
-                  Row(
+                  FormRow(
+                    flex: const [1, 2],
                     children: [
-                      Expanded(
-                        child: LabeledField(
-                          label: 'Device Serial',
-                          child: AppInput(
-                            controller: _serial,
-                            hint: 'e.g. POS-001',
-                            prefixIcon: Icons.devices_other_outlined,
-                          ),
+                      LabeledField(
+                        label: 'Device Serial',
+                        child: AppInput(
+                          controller: _serial,
+                          hint: 'e.g. POS-001',
+                          prefixIcon: Icons.devices_other_outlined,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: LabeledField(
-                          label: 'VSDC Server URL',
-                          isRequired: true,
-                          child: AppInput(
-                            controller: _url,
-                            hint: 'https://sdcsandbox.rra.gov.rw',
-                            prefixIcon: Icons.cloud_outlined,
-                          ),
+                      LabeledField(
+                        label: 'VSDC Server URL',
+                        isRequired: true,
+                        child: AppInput(
+                          controller: _url,
+                          hint: 'https://sdcsandbox.rra.gov.rw',
+                          prefixIcon: Icons.cloud_outlined,
                         ),
                       ),
                     ],
