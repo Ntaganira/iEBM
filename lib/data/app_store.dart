@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,10 @@ import '../core/utils/formatters.dart';
 import '../core/utils/tax_engine.dart';
 import '../models/models.dart';
 import 'demo_seed.dart';
+import 'products/product_repository.dart';
+import 'products/product_repository_factory.dart';
+import 'products/product_repository_prefs.dart';
+import 'products/product_search.dart';
 
 /// Application store: session, taxpayer settings, master data, sales ledger
 /// and local persistence. The online VSDC upload queue lands behind the same
@@ -20,8 +25,12 @@ class AppStore extends ChangeNotifier {
   static const _kSettings = 'iebm.settings';
   static const _kUsers = 'iebm.users';
   static const _kItems = 'iebm.items';
+  static const _kProductsMigrated = 'iebm.products.migrated';
   static const _kCustomers = 'iebm.customers';
   static const _kSales = 'iebm.sales';
+
+  ProductRepository? _productRepository;
+  bool _productsReady = false;
 
   static const List<String> statusFilters = [
     'All',
@@ -45,14 +54,49 @@ class AppStore extends ChangeNotifier {
   static Future<AppStore> bootstrap() async {
     final prefs = await SharedPreferences.getInstance();
     final store = AppStore._(prefs);
+    await store._bootstrapProducts();
     store._load();
     return store;
+  }
+
+  Future<void> _bootstrapProducts() async {
+    var repo = createProductRepository(_prefs);
+    try {
+      await repo.init();
+      await _migrateAndLoadProducts(repo);
+    } catch (error) {
+      debugPrint('SQLite product storage unavailable, using local preferences: $error');
+      repo = PrefsProductRepository(_prefs);
+      await repo.init();
+      await _migrateAndLoadProducts(repo);
+    }
+    _productRepository = repo;
+    _productsReady = true;
+  }
+
+  Future<void> _migrateAndLoadProducts(ProductRepository repo) async {
+    final stored = await repo.loadAll();
+    if (stored.isNotEmpty) {
+      items = stored;
+      if (_prefs.getBool(_kProductsMigrated) != true) {
+        await _prefs.setBool(_kProductsMigrated, true);
+      }
+      return;
+    }
+    if (_prefs.getBool(_kProductsMigrated) == true) {
+      items = [];
+      return;
+    }
+    final legacy = _readList(_kItems, Item.fromJson) ?? DemoSeed.items();
+    items = legacy;
+    await repo.replaceAll(items);
+    await _prefs.setBool(_kProductsMigrated, true);
+    await _prefs.remove(_kItems);
   }
 
   void _load() {
     settings = _readMap(_kSettings, DeviceSettings.fromJson) ?? DemoSeed.settings();
     users = _readList(_kUsers, AppUser.fromJson) ?? DemoSeed.users();
-    items = _readList(_kItems, Item.fromJson) ?? DemoSeed.items();
     customers = _readList(_kCustomers, Customer.fromJson) ?? DemoSeed.customers();
     final storedSales = _readList(_kSales, Sale.fromJson);
     if (storedSales != null) {
@@ -118,8 +162,47 @@ class AppStore extends ChangeNotifier {
   void _saveSettings() => _prefs.setString(_kSettings, jsonEncode(settings.toJson()));
   void _saveUsers() =>
       _prefs.setString(_kUsers, jsonEncode(users.map((e) => e.toJson()).toList()));
-  void _saveItems() =>
-      _prefs.setString(_kItems, jsonEncode(items.map((e) => e.toJson()).toList()));
+  void _saveItems() {
+    final repo = _productRepository;
+    if (!_productsReady || repo == null) return;
+    final snapshot = items.map((item) => Item.fromJson(item.toJson())).toList();
+    unawaited(
+      repo.replaceAll(snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist product stock changes: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistUpsert(Item item, {String? previousItemCd}) {
+    final repo = _productRepository;
+    if (!_productsReady || repo == null) return;
+    final snapshot = Item.fromJson(item.toJson());
+    unawaited(
+      repo.save(snapshot, previousItemCd: previousItemCd).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist product ${snapshot.itemCd}: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistDelete(String itemCd) {
+    final repo = _productRepository;
+    if (!_productsReady || repo == null) return;
+    unawaited(
+      repo.delete(itemCd).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to delete product $itemCd: $error');
+            },
+          ),
+    );
+  }
+
   void _saveCustomers() => _prefs.setString(
       _kCustomers, jsonEncode(customers.map((e) => e.toJson()).toList()));
   void _saveSales() =>
@@ -507,37 +590,89 @@ class AppStore extends ChangeNotifier {
   // Items
   // ---------------------------------------------------------------------------
 
+  String? _barcodeConflict(String barcode, {String? excludeItemCd}) {
+    final needle = barcode.trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    for (final existing in items) {
+      if (excludeItemCd != null &&
+          existing.itemCd.toLowerCase() == excludeItemCd.toLowerCase()) {
+        continue;
+      }
+      if (existing.bcd.trim().toLowerCase() == needle) {
+        return 'Barcode ${barcode.trim()} is already assigned to ${existing.itemCd}.';
+      }
+    }
+    return null;
+  }
+
   String? addItem(Item item) {
-    if (item.itemCd.trim().isEmpty) return 'Item code is required.';
+    final code = item.itemCd.trim();
+    if (code.isEmpty) return 'Item code is required.';
     if (item.itemNm.trim().isEmpty) return 'Item name is required.';
-    if (items.any((i) => i.itemCd.toLowerCase() == item.itemCd.trim().toLowerCase())) {
+    if (items.any((i) => i.itemCd.trim().toLowerCase() == code.toLowerCase())) {
       return 'An item with this code already exists.';
     }
+    final barcodeError = _barcodeConflict(item.bcd);
+    if (barcodeError != null) return barcodeError;
+    item.itemCd = code;
+    item.itemNm = item.itemNm.trim();
+    item.bcd = item.bcd.trim();
     items.insert(0, item);
-    _saveItems();
+    _persistUpsert(item);
     notifyListeners();
     return null;
   }
 
   String? updateItem(String originalCode, Item updated) {
-    final index = items.indexWhere((i) => i.itemCd == originalCode);
+    final index = items.indexWhere(
+      (i) => i.itemCd.toLowerCase() == originalCode.toLowerCase(),
+    );
     if (index < 0) return 'Item not found.';
-    if (updated.itemCd.trim().isEmpty) return 'Item code is required.';
+    final previousCode = items[index].itemCd;
+    final code = updated.itemCd.trim();
+    if (code.isEmpty) return 'Item code is required.';
     if (updated.itemNm.trim().isEmpty) return 'Item name is required.';
-    if (originalCode != updated.itemCd &&
-        items.any((i) => i.itemCd == updated.itemCd)) {
+    if (code.toLowerCase() != previousCode.toLowerCase() &&
+        items.any((i) => i.itemCd.toLowerCase() == code.toLowerCase())) {
       return 'An item with this code already exists.';
     }
+    final barcodeError = _barcodeConflict(updated.bcd, excludeItemCd: previousCode);
+    if (barcodeError != null) return barcodeError;
+    updated.itemCd = code;
+    updated.itemNm = updated.itemNm.trim();
+    updated.bcd = updated.bcd.trim();
     items[index] = updated;
-    _saveItems();
+    _persistUpsert(updated, previousItemCd: previousCode);
     notifyListeners();
     return null;
   }
 
   void deleteItem(String itemCd) {
-    items.removeWhere((i) => i.itemCd == itemCd);
-    _saveItems();
+    items.removeWhere(
+      (i) => i.itemCd.toLowerCase() == itemCd.toLowerCase(),
+    );
+    _persistDelete(itemCd);
     notifyListeners();
+  }
+
+  Future<List<ProductMatch>> searchProducts(String query, {int limit = 30}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final repo = _productRepository;
+    if (_productsReady && repo != null) {
+      try {
+        return await repo.search(trimmed, limit: limit);
+      } catch (error) {
+        debugPrint('Product search fell back to in-memory scan: $error');
+      }
+    }
+    return ProductSearchEngine.rank(items, trimmed, limit: limit);
+  }
+
+  Future<ProductMatch?> findProduct(String query) async {
+    final matches = await searchProducts(query, limit: 5);
+    if (matches.isEmpty) return null;
+    return matches.first;
   }
 
   // ---------------------------------------------------------------------------

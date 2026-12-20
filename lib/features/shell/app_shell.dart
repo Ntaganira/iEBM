@@ -1,18 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/navigation/app_section.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/store_scope.dart';
+import '../../models/models.dart';
+import '../../services/hardware_scanner_detector.dart';
 import '../customers/customers_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../environment/environment_pages.dart';
 import '../items/items_page.dart';
 import '../operations/operations_pages.dart';
 import '../pos/pos_page.dart';
+import '../scan/scan_search_dialog.dart';
 import '../sales/sales_page.dart';
 
 /// Signed-in application frame: navy sidebar, two-line top bar and the
@@ -31,17 +35,96 @@ class _AppShellState extends State<AppShell> {
   bool _envExpanded = true;
   bool _sidebarCollapsed = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<PosPageState> _posKey = GlobalKey<PosPageState>();
+  final GlobalKey<ScanSearchDialogState> _scanKey =
+      GlobalKey<ScanSearchDialogState>();
   final GlobalKey<SalesPageState> _salesKey = GlobalKey<SalesPageState>();
   final GlobalKey<ItemsPageState> _itemsKey = GlobalKey<ItemsPageState>();
   final GlobalKey<CustomersPageState> _customersKey = GlobalKey<CustomersPageState>();
   final GlobalKey<UsersPageState> _usersKey = GlobalKey<UsersPageState>();
   final GlobalKey<CodesPageState> _codesKey = GlobalKey<CodesPageState>();
   final GlobalKey<PurchasesPageState> _purchasesKey = GlobalKey<PurchasesPageState>();
+  late final HardwareScannerDetector _scanner;
+  bool _scanDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
+    _scanner = HardwareScannerDetector(onScan: _onHardwareScan);
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     _restoreSidebar();
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted) return false;
+    if (_scanDialogOpen) {
+      if (_scanKey.currentState?.canAcceptHardwareScan == false) return false;
+      return _scanner.handleKeyEvent(event);
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    return _scanner.handleKeyEvent(event);
+  }
+
+  void _onHardwareScan(String code) {
+    if (!mounted) return;
+    if (_scanDialogOpen) {
+      _scanKey.currentState?.submitHardwareScan(code);
+      return;
+    }
+    unawaited(_openScanDialog(initialCode: code, target: _scanTargetForSection()));
+  }
+
+  ScanTarget _scanTargetForSection() =>
+      _section == AppSection.items ? ScanTarget.inventory : ScanTarget.pos;
+
+  Future<void> _openScanDialog({
+    ScanTarget? target,
+    String? initialCode,
+    ScanInputMode? initialMode,
+  }) async {
+    if (_scanDialogOpen) {
+      if (initialCode != null) {
+        _scanKey.currentState?.submitHardwareScan(initialCode);
+      }
+      return;
+    }
+    final resolvedTarget = target ?? _scanTargetForSection();
+    _scanner.reset();
+    if (resolvedTarget == ScanTarget.pos && _section != AppSection.pos) {
+      setState(() => _section = AppSection.pos);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _scanDialogOpen) return;
+    } else if (resolvedTarget == ScanTarget.inventory &&
+        _section != AppSection.items) {
+      setState(() => _section = AppSection.items);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _scanDialogOpen) return;
+    }
+    _scanDialogOpen = true;
+    final result = await showDialog<Item>(
+      context: context,
+      builder: (_) => ScanSearchDialog(
+        key: _scanKey,
+        target: resolvedTarget,
+        initialCode: initialCode,
+        initialMode: initialMode,
+      ),
+    );
+    _scanDialogOpen = false;
+    _scanner.reset();
+    if (!mounted || result == null) return;
+    if (resolvedTarget == ScanTarget.pos) {
+      _posKey.currentState?.addScannedItem(result);
+    } else {
+      final itemsState = _itemsKey.currentState;
+      if (itemsState != null) await itemsState.revealItem(result);
+    }
   }
 
   Future<void> _restoreSidebar() async {
@@ -86,12 +169,19 @@ class _AppShellState extends State<AppShell> {
         AppSection.dashboard => DashboardPage(
             onOpenSales: () => _go(AppSection.sales),
           ),
-        AppSection.pos => const PosPage(),
+        AppSection.pos => PosPage(
+            key: _posKey,
+            onScan: () => unawaited(_openScanDialog(target: ScanTarget.pos)),
+          ),
         AppSection.users => UsersPage(key: _usersKey),
         AppSection.changePassword => const ChangePasswordPage(),
         AppSection.settings => const SettingsPage(),
         AppSection.codes => CodesPage(key: _codesKey),
-        AppSection.items => ItemsPage(key: _itemsKey),
+        AppSection.items => ItemsPage(
+            key: _itemsKey,
+            onScan: () =>
+                unawaited(_openScanDialog(target: ScanTarget.inventory)),
+          ),
         AppSection.customers => CustomersPage(key: _customersKey),
         AppSection.sales => SalesPage(
             key: _salesKey,
@@ -117,8 +207,16 @@ class _AppShellState extends State<AppShell> {
     final store = StoreScope.of(context);
     final pendingSales = store.sales.where((s) => !s.sent).length;
     final topActions = switch (_section) {
+      AppSection.pos => [
+          TopBarAction(
+            icon: Icons.qr_code_scanner_rounded,
+            label: 'Scan / Search',
+            style: TopBarActionStyle.filled,
+            tooltip: 'Scan a barcode or label, or search products',
+            onPressed: () => unawaited(_openScanDialog(target: ScanTarget.pos)),
+          ),
+        ],
       AppSection.dashboard ||
-      AppSection.pos ||
       AppSection.changePassword ||
       AppSection.settings ||
       AppSection.imports ||
@@ -133,6 +231,13 @@ class _AppShellState extends State<AppShell> {
           ),
         ],
       AppSection.items => [
+          TopBarAction(
+            icon: Icons.qr_code_scanner_rounded,
+            label: 'Scan / Search',
+            tooltip: 'Scan a barcode or label, or search products',
+            onPressed: () =>
+                unawaited(_openScanDialog(target: ScanTarget.inventory)),
+          ),
           TopBarAction(
             icon: Icons.add_rounded,
             label: 'New Item',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -100,13 +102,15 @@ String _qtyText(double value) {
 /// Touch-friendly counter screen: product browser on the left, current cart
 /// and checkout on the right. Mirrors the Smart Invoice POS mockup.
 class PosPage extends StatefulWidget {
-  const PosPage({super.key});
+  const PosPage({super.key, this.onScan});
+
+  final VoidCallback? onScan;
 
   @override
-  State<PosPage> createState() => _PosPageState();
+  State<PosPage> createState() => PosPageState();
 }
 
-class _PosPageState extends State<PosPage> {
+class PosPageState extends State<PosPage> {
   static const _pageSize = 15;
 
   final TextEditingController _searchController = TextEditingController();
@@ -120,6 +124,9 @@ class _PosPageState extends State<PosPage> {
   String _category = 'All';
   String _query = '';
   String _pmtTyCd = '01';
+  Timer? _searchDebounce;
+  List<Item>? _searchResults;
+  int _searchSequence = 0;
   int _page = 0;
   bool _initialised = false;
 
@@ -134,9 +141,37 @@ class _PosPageState extends State<PosPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  void _onProductSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final sequence = ++_searchSequence;
+    final query = value.trim();
+    setState(() {
+      _query = value;
+      _page = 0;
+      _searchResults = null;
+    });
+    if (query.isEmpty) return;
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () async {
+      if (!mounted || sequence != _searchSequence) return;
+      final store = StoreScope.of(context);
+      try {
+        final matches = await store.searchProducts(query, limit: 60);
+        if (!mounted || sequence != _searchSequence) return;
+        setState(() {
+          _searchResults = matches.map((match) => match.item).toList();
+          _page = 0;
+        });
+      } catch (_) {
+        if (!mounted || sequence != _searchSequence) return;
+        setState(() => _searchResults = null);
+      }
+    });
   }
 
   Customer? _selectedCustomer(AppStore store) {
@@ -148,18 +183,55 @@ class _PosPageState extends State<PosPage> {
 
   List<Item> _visibleItems(List<Item> items) {
     final needle = _query.trim().toLowerCase();
-    return items.where((item) {
+    final byCode = <String, Item>{
+      for (final item in items) item.itemCd.toLowerCase(): item,
+    };
+    final usingSearchResults = needle.isNotEmpty && _searchResults != null;
+    final source = usingSearchResults
+        ? [
+            for (final result in _searchResults!)
+              if (byCode.containsKey(result.itemCd.toLowerCase()))
+                byCode[result.itemCd.toLowerCase()]!,
+          ]
+        : items;
+    return source.where((item) {
       if (!item.useYn) return false;
       if (_category != 'All' && _categoryFor(item.itemNm) != _category) {
         return false;
       }
-      if (needle.isEmpty) return true;
+      if (needle.isEmpty || usingSearchResults) return true;
       return item.itemNm.toLowerCase().contains(needle) ||
-          item.itemCd.toLowerCase().contains(needle);
+          item.itemCd.toLowerCase().contains(needle) ||
+          item.bcd.toLowerCase().contains(needle) ||
+          item.partNo.toLowerCase().contains(needle) ||
+          item.batchNo.toLowerCase().contains(needle);
     }).toList();
   }
 
+  void addScannedItem(Item item) {
+    if (!mounted) return;
+    final before = _drafts.fold<double>(
+      0,
+      (sum, draft) => sum + (draft.item.itemCd == item.itemCd ? draft.qty : 0),
+    );
+    _addToCart(item);
+    final after = _drafts.fold<double>(
+      0,
+      (sum, draft) => sum + (draft.item.itemCd == item.itemCd ? draft.qty : 0),
+    );
+    if (after > before) {
+      showAppSnack(
+        context,
+        'Added ${item.itemNm} to cart (qty ${_qtyText(after)}).',
+      );
+    }
+  }
+
   void _addToCart(Item item) {
+    if (!item.useYn) {
+      showAppSnack(context, '${item.itemNm} is inactive and cannot be sold.');
+      return;
+    }
     if (item.stock <= 0) {
       showAppSnack(context, '${item.itemNm} is out of stock.');
       return;
@@ -430,12 +502,20 @@ class _PosPageState extends State<PosPage> {
           AppInput(
             controller: _searchController,
             focusNode: _searchFocus,
-            hint: 'Search item by code or name...',
+            hint: 'Search by barcode, code, name or keywords...',
             prefixIcon: Icons.search_rounded,
-            onChanged: (value) => setState(() {
-              _query = value;
-              _page = 0;
-            }),
+            suffix: widget.onScan == null
+                ? null
+                : IconButton(
+                    tooltip: 'Scan barcode or label',
+                    onPressed: widget.onScan,
+                    icon: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      size: 19,
+                      color: AppColors.navy,
+                    ),
+                  ),
+            onChanged: _onProductSearchChanged,
           ),
           const SizedBox(height: 12),
           Wrap(

@@ -154,6 +154,10 @@ class Item {
   String taxTyCd;
   String ttCatCd;
   String bcd;
+  String partNo;
+  String weight;
+  String batchNo;
+  String expiryDate;
   double dftPrc;
   double rrp;
   double stock;
@@ -169,6 +173,10 @@ class Item {
     this.taxTyCd = 'B',
     this.ttCatCd = '',
     this.bcd = '',
+    this.partNo = '',
+    this.weight = '',
+    this.batchNo = '',
+    this.expiryDate = '',
     required this.dftPrc,
     this.rrp = 0,
     this.stock = 0,
@@ -185,6 +193,10 @@ class Item {
         taxTyCd: TaxEngine.normalizeTaxType(_str(json['taxTyCd'], 'B')),
         ttCatCd: _str(json['ttCatCd']),
         bcd: _str(json['bcd']),
+        partNo: _str(json['partNo']),
+        weight: _str(json['weight']),
+        batchNo: _str(json['batchNo']),
+        expiryDate: _str(json['expiryDate']),
         dftPrc: _asDouble(json['dftPrc']),
         rrp: _asDouble(json['rrp']),
         stock: _asDouble(json['stock']),
@@ -201,6 +213,10 @@ class Item {
         'taxTyCd': taxTyCd,
         'ttCatCd': ttCatCd,
         'bcd': bcd,
+        'partNo': partNo,
+        'weight': weight,
+        'batchNo': batchNo,
+        'expiryDate': expiryDate,
         'dftPrc': dftPrc,
         'rrp': rrp,
         'stock': stock,
