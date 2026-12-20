@@ -238,13 +238,10 @@ class _AppShellState extends State<AppShell> {
               duration: const Duration(milliseconds: 250),
               curve: Curves.easeInOut,
               left: sidebarWidth - 14,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _SidebarToggle(
-                  collapsed: _sidebarCollapsed,
-                  onTap: _toggleSidebar,
-                ),
+              top: 62,
+              child: _SidebarToggle(
+                collapsed: _sidebarCollapsed,
+                onTap: _toggleSidebar,
               ),
             ),
         ],
