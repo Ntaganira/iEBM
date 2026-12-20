@@ -7,6 +7,7 @@ class ParsedLabel {
     this.weight = '',
     this.batchNo = '',
     this.expiryDate = '',
+    this.alternateNames = const [],
     this.keywords = const [],
   });
 
@@ -17,6 +18,7 @@ class ParsedLabel {
   final String weight;
   final String batchNo;
   final String expiryDate;
+  final List<String> alternateNames;
   final List<String> keywords;
 
   bool get isEmpty =>
@@ -27,6 +29,7 @@ class ParsedLabel {
       weight.isEmpty &&
       batchNo.isEmpty &&
       expiryDate.isEmpty &&
+      alternateNames.isEmpty &&
       keywords.isEmpty;
 
   bool get isNotEmpty => !isEmpty;
@@ -39,6 +42,7 @@ class ParsedLabel {
       itemCode,
       partNumber,
       productName,
+      ...alternateNames,
       ...keywords.take(4),
     ]) {
       final trimmed = value.trim();
@@ -52,6 +56,10 @@ class ParsedLabel {
 class LabelParser {
   static final _namePattern = RegExp(
     r'^(?:product\s*name|item\s*name|description|desc|product|name)\s*[:\-]\s*(.+)$',
+    caseSensitive: false,
+  );
+  static final _aliasPattern = RegExp(
+    r'^(?:also\s+known\s+as|a\.?k\.?a\.?|alias(?:es)?|alternate\s+names?|alternative\s+names?|other\s+names?|local\s+name|translated\s+name)\s*[:\-]\s*(.+)$',
     caseSensitive: false,
   );
   static final _itemCodePattern = RegExp(
@@ -88,7 +96,7 @@ class LabelParser {
     caseSensitive: false,
   );
   static final _noisePattern = RegExp(
-    r'^(?:tax\s*invoice|invoice|receipt|mfg\.?\s*(?:date)?|manufactur(?:ed|ing)?|price|total|qty|quantity|amount|vat|tin|tel|phone|www\.|https?:|made\s+in|country\s+of\s+origin|batch|lot|exp(?:iry|\.)?|best\s*before|barcode|bar\s*code|ean|upc|sku|part\s*no|item\s*code|code\s*[:#]|net\s*(?:wt|weight|content|vol))',
+    r'^(?:tax\s*invoice|invoice|receipt|mfg\.?\s*(?:date)?|manufactur(?:ed|ing)?|price|total|qty|quantity|amount|vat|tin|tel|phone|www\.|https?:|made\s+in|country\s+of\s+origin|batch|lot|exp(?:iry|\.)?|best\s*before|barcode|bar\s*code|ean|upc|sku|part\s*no|item\s*code|code\s*[:#]|net\s*(?:wt|weight|content|vol)|also\s+known|alias|alternate\s+name|alternative\s+name|other\s+name|local\s+name|translated\s+name|a\.?k\.?a)',
     caseSensitive: false,
   );
   static final _wordPattern = RegExp(r"[A-Za-z][A-Za-z0-9'\-]*");
@@ -166,13 +174,25 @@ class LabelParser {
     String weight = '';
     String batchNo = '';
     String expiryDate = '';
+    final alternateNames = <String>[];
 
     for (final line in lines) {
       if (productName.isEmpty) {
         final match = _namePattern.firstMatch(line);
         if (match != null) {
-          productName = _cleanToken(match.group(1) ?? '');
+          final parts = _splitNameList(match.group(1) ?? '');
+          if (parts.isNotEmpty) {
+            productName = parts.first;
+            alternateNames.addAll(parts.skip(1));
+          }
         }
+      }
+    }
+
+    for (final line in lines) {
+      final match = _aliasPattern.firstMatch(line);
+      if (match != null) {
+        alternateNames.addAll(_splitNameList(match.group(1) ?? ''));
       }
     }
 
@@ -239,10 +259,26 @@ class LabelParser {
       );
     }
 
+    final nameParts = _splitNameList(productName);
+    if (nameParts.length > 1) {
+      productName = nameParts.first;
+      alternateNames.addAll(nameParts.skip(1));
+    }
+
+    final finalName = _titleCaseIfNeeded(productName);
+    final cleanAlternates = <String>[];
+    final seenAlternates = <String>{finalName.trim().toLowerCase()};
+    for (final raw in alternateNames) {
+      final value = _titleCaseIfNeeded(_cleanToken(raw));
+      if (value.isEmpty) continue;
+      if (seenAlternates.add(value.toLowerCase())) cleanAlternates.add(value);
+    }
+
     final keywords = _extractKeywords(
       lines,
       excluded: [
-        productName,
+        finalName,
+        ...cleanAlternates,
         itemCode,
         partNumber,
         barcode,
@@ -253,15 +289,26 @@ class LabelParser {
     );
 
     return ParsedLabel(
-      productName: _titleCaseIfNeeded(productName),
+      productName: finalName,
       partNumber: partNumber,
       itemCode: itemCode,
       barcode: barcode,
       weight: weight,
       batchNo: batchNo,
       expiryDate: expiryDate,
+      alternateNames: cleanAlternates,
       keywords: keywords,
     );
+  }
+
+  static List<String> _splitNameList(String raw) {
+    final cleaned = _cleanToken(raw);
+    if (cleaned.isEmpty) return const [];
+    return cleaned
+        .split(RegExp(r'(?:,|;|\|)|\s+/\s+'))
+        .map(_cleanToken)
+        .where((value) => value.isNotEmpty)
+        .toList();
   }
 
   static String _guessProductName(

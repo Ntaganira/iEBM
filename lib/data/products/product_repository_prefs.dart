@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/models.dart';
+import '../demo_seed.dart';
 import 'product_repository.dart';
 import 'product_search.dart';
 
@@ -89,6 +90,10 @@ class PrefsProductRepository implements ProductRepository {
     await _tail;
     return ProductSearchEngine.rank(_items.toList(), query, limit: limit);
   }
+
+  @override
+  Future<List<ItemClassification>> loadClassifications() async =>
+      DemoSeed.itemClassifications();
 
   Future<void> _persist() async {
     await _prefs.setString(

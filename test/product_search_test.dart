@@ -53,4 +53,29 @@ void main() {
     final results = ProductSearchEngine.rank(items, 'zzzz qqqq');
     expect(results, isEmpty);
   });
+
+  test('finds products by alternate names and aliases', () {
+    final water = items.firstWhere(
+      (item) => item.itemCd == 'RW1010103000001',
+    );
+    final enriched = Item(
+      itemCd: water.itemCd,
+      itemNm: water.itemNm,
+      itemClsCd: water.itemClsCd,
+      dftPrc: water.dftPrc,
+      aliases: const ['Amazi', 'Eau de table'],
+    );
+    final catalog = [
+      enriched,
+      ...items.where((item) => item.itemCd != water.itemCd),
+    ];
+
+    final exact = ProductSearchEngine.rank(catalog, 'Amazi');
+    expect(exact.first.item.itemCd, water.itemCd);
+    expect(exact.first.matchedField, 'Alias');
+
+    final partial = ProductSearchEngine.rank(catalog, 'eau');
+    expect(partial.first.item.itemCd, water.itemCd);
+    expect(partial.first.matchedField, 'Alias');
+  });
 }

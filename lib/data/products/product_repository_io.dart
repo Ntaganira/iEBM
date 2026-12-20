@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -7,6 +8,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
 import '../../models/models.dart';
+import '../demo_seed.dart';
 import 'product_repository.dart';
 import 'product_search.dart';
 
@@ -27,7 +29,7 @@ class SqliteProductRepository implements ProductRepository {
     final db = await factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -68,6 +70,7 @@ class SqliteProductRepository implements ProductRepository {
         weight TEXT NOT NULL DEFAULT '',
         batch_no TEXT NOT NULL DEFAULT '',
         expiry_date TEXT NOT NULL DEFAULT '',
+        aliases TEXT NOT NULL DEFAULT '[]',
         dft_prc REAL NOT NULL DEFAULT 0,
         rrp REAL NOT NULL DEFAULT 0,
         stock REAL NOT NULL DEFAULT 0,
@@ -92,6 +95,13 @@ class SqliteProductRepository implements ProductRepository {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_product_tokens_token ON product_tokens(token)',
     );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS item_classifications (
+        cls_cd TEXT PRIMARY KEY,
+        cls_nm TEXT NOT NULL,
+        keywords TEXT NOT NULL DEFAULT ''
+      )
+    ''');
   }
 
   Future<void> _migrateSchema(sqflite.Database db) async {
@@ -104,6 +114,7 @@ class SqliteProductRepository implements ProductRepository {
       'weight': "TEXT NOT NULL DEFAULT ''",
       'batch_no': "TEXT NOT NULL DEFAULT ''",
       'expiry_date': "TEXT NOT NULL DEFAULT ''",
+      'aliases': "TEXT NOT NULL DEFAULT '[]'",
     };
     for (final entry in additions.entries) {
       if (!existing.contains(entry.key)) {
@@ -112,6 +123,26 @@ class SqliteProductRepository implements ProductRepository {
         );
       }
     }
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS item_classifications (
+        cls_cd TEXT PRIMARY KEY,
+        cls_nm TEXT NOT NULL,
+        keywords TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    final batch = db.batch();
+    for (final classification in DemoSeed.itemClassifications()) {
+      batch.insert(
+        'item_classifications',
+        {
+          'cls_cd': classification.code,
+          'cls_nm': classification.description,
+          'keywords': classification.keywords,
+        },
+        conflictAlgorithm: sqflite.ConflictAlgorithm.ignore,
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   sqflite.Database get _database {
@@ -277,6 +308,7 @@ class SqliteProductRepository implements ProductRepository {
     addLike('item_cd', lowerRaw);
     addLike('bcd', lowerRaw);
     addLike('item_nm', lowerRaw);
+    addLike('aliases', lowerRaw);
     if (compact.isNotEmpty) {
       addLike('item_cd', compact);
       addLike('bcd', compact);
@@ -315,6 +347,25 @@ class SqliteProductRepository implements ProductRepository {
     return matches;
   }
 
+  @override
+  Future<List<ItemClassification>> loadClassifications() async {
+    await _tail;
+    final rows = await _database.query(
+      'item_classifications',
+      orderBy: 'cls_cd ASC',
+    );
+    return rows
+        .map(
+          (row) => ItemClassification(
+            code: row['cls_cd']?.toString() ?? '',
+            description: row['cls_nm']?.toString() ?? '',
+            keywords: row['keywords']?.toString() ?? '',
+          ),
+        )
+        .where((entry) => entry.code.isNotEmpty)
+        .toList();
+  }
+
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final result = _tail.then((_) => action());
     _tail = result.then<void>(
@@ -349,6 +400,7 @@ class SqliteProductRepository implements ProductRepository {
         'weight': item.weight,
         'batch_no': item.batchNo,
         'expiry_date': item.expiryDate,
+        'aliases': jsonEncode(item.aliases),
         'dft_prc': item.dftPrc,
         'rrp': item.rrp,
         'stock': item.stock,
@@ -369,6 +421,7 @@ class SqliteProductRepository implements ProductRepository {
         'weight': row['weight'],
         'batchNo': row['batch_no'],
         'expiryDate': row['expiry_date'],
+        'aliases': row['aliases'],
         'dftPrc': row['dft_prc'],
         'rrp': row['rrp'],
         'stock': row['stock'],

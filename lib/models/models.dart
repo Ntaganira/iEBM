@@ -1,7 +1,31 @@
+import 'dart:convert';
+
 import '../core/utils/tax_engine.dart';
 
 String _str(dynamic value, [String fallback = '']) =>
     value == null ? fallback : value.toString();
+
+List<String> _asAliases(dynamic value) {
+  dynamic decoded = value;
+  if (decoded is String) {
+    final raw = decoded.trim();
+    if (raw.isEmpty) return [];
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      decoded = raw.split(RegExp(r'[,;]'));
+    }
+  }
+  if (decoded is! List) return [];
+  final seen = <String>{};
+  final result = <String>[];
+  for (final entry in decoded) {
+    final text = entry?.toString().trim() ?? '';
+    if (text.isEmpty) continue;
+    if (seen.add(text.toLowerCase())) result.add(text);
+  }
+  return result;
+}
 
 double _asDouble(dynamic value) => value is num
     ? value.toDouble()
@@ -158,6 +182,7 @@ class Item {
   String weight;
   String batchNo;
   String expiryDate;
+  List<String> aliases;
   double dftPrc;
   double rrp;
   double stock;
@@ -177,11 +202,12 @@ class Item {
     this.weight = '',
     this.batchNo = '',
     this.expiryDate = '',
+    List<String>? aliases,
     required this.dftPrc,
     this.rrp = 0,
     this.stock = 0,
     this.useYn = true,
-  });
+  }) : aliases = aliases ?? [];
 
   factory Item.fromJson(Map<String, dynamic> json) => Item(
         itemCd: _str(json['itemCd']),
@@ -197,6 +223,7 @@ class Item {
         weight: _str(json['weight']),
         batchNo: _str(json['batchNo']),
         expiryDate: _str(json['expiryDate']),
+        aliases: _asAliases(json['aliases'] ?? json['alias']),
         dftPrc: _asDouble(json['dftPrc']),
         rrp: _asDouble(json['rrp']),
         stock: _asDouble(json['stock']),
@@ -217,10 +244,38 @@ class Item {
         'weight': weight,
         'batchNo': batchNo,
         'expiryDate': expiryDate,
+        'aliases': aliases,
         'dftPrc': dftPrc,
         'rrp': rrp,
         'stock': stock,
         'useYn': useYn,
+      };
+}
+
+class ItemClassification {
+  const ItemClassification({
+    required this.code,
+    required this.description,
+    this.keywords = '',
+  });
+
+  final String code;
+  final String description;
+  final String keywords;
+
+  String get label => '$code · $description';
+
+  factory ItemClassification.fromJson(Map<String, dynamic> json) =>
+      ItemClassification(
+        code: _str(json['code'] ?? json['clsCd']),
+        description: _str(json['description'] ?? json['clsNm']),
+        keywords: _str(json['keywords']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'description': description,
+        'keywords': keywords,
       };
 }
 

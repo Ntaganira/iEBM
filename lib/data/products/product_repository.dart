@@ -15,4 +15,6 @@ abstract class ProductRepository {
   Future<void> replaceAll(List<Item> items);
 
   Future<List<ProductMatch>> search(String query, {int limit = 30});
+
+  Future<List<ItemClassification>> loadClassifications();
 }

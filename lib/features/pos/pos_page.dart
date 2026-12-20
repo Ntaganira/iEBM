@@ -204,7 +204,8 @@ class PosPageState extends State<PosPage> {
           item.itemCd.toLowerCase().contains(needle) ||
           item.bcd.toLowerCase().contains(needle) ||
           item.partNo.toLowerCase().contains(needle) ||
-          item.batchNo.toLowerCase().contains(needle);
+          item.batchNo.toLowerCase().contains(needle) ||
+          item.aliases.any((alias) => alias.toLowerCase().contains(needle));
     }).toList();
   }
 

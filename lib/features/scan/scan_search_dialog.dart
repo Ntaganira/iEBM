@@ -544,6 +544,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       weight: label.weight,
       batchNo: label.batchNo,
       expiryDate: label.expiryDate,
+      alternateNames: label.alternateNames,
       keywords: label.keywords,
     );
   }
@@ -621,6 +622,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       weight: resolvedLabel.weight,
       batchNo: resolvedLabel.batchNo,
       expiryDate: resolvedLabel.expiryDate,
+      aliases: [...resolvedLabel.alternateNames],
       dftPrc: 0,
       useYn: true,
     );
@@ -1457,6 +1459,7 @@ class _LabelReviewViewState extends State<LabelReviewView> {
   late final TextEditingController _weight;
   late final TextEditingController _batch;
   late final TextEditingController _expiry;
+  late final TextEditingController _aliases;
 
   @override
   void initState() {
@@ -1468,6 +1471,9 @@ class _LabelReviewViewState extends State<LabelReviewView> {
     _weight = TextEditingController(text: widget.label.weight);
     _batch = TextEditingController(text: widget.label.batchNo);
     _expiry = TextEditingController(text: widget.label.expiryDate);
+    _aliases = TextEditingController(
+      text: widget.label.alternateNames.join(', '),
+    );
   }
 
   @override
@@ -1479,6 +1485,7 @@ class _LabelReviewViewState extends State<LabelReviewView> {
     _weight.dispose();
     _batch.dispose();
     _expiry.dispose();
+    _aliases.dispose();
     super.dispose();
   }
 
@@ -1491,6 +1498,11 @@ class _LabelReviewViewState extends State<LabelReviewView> {
       weight: _weight.text.trim(),
       batchNo: _batch.text.trim(),
       expiryDate: _expiry.text.trim(),
+      alternateNames: _aliases.text
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList(),
       keywords: widget.label.keywords,
     );
   }
@@ -1555,6 +1567,15 @@ class _LabelReviewViewState extends State<LabelReviewView> {
                 child: AppInput(controller: _itemCode, hint: 'e.g. RW1010111000001'),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          LabeledField(
+            label: 'Other Names / Aliases',
+            child: AppInput(
+              controller: _aliases,
+              hint: 'Separate multiple names with commas',
+              prefixIcon: Icons.alternate_email_rounded,
+            ),
           ),
           const SizedBox(height: 12),
           FormRow(

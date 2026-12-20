@@ -65,4 +65,17 @@ SKU: 400220
     expect(parsed.itemCode, isEmpty);
     expect(parsed.keywords, isNotEmpty);
   });
+
+  test('extracts alternate names from slash names and alias labels', () {
+    final parsed = LabelParser.parse('''
+Product Name: Bottled Water / Eau
+Also known as: Amazi, Drinking Water
+Barcode: 5901234123457
+''');
+    expect(parsed.productName, 'Bottled Water');
+    expect(parsed.alternateNames, containsAll(['Eau', 'Amazi', 'Drinking Water']));
+    expect(parsed.alternateNames, isNot(contains('Bottled Water')));
+    expect(parsed.barcode, '5901234123457');
+    expect(parsed.searchQueries, contains('Amazi'));
+  });
 }

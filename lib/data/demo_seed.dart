@@ -31,6 +31,59 @@ abstract final class DemoSeed {
         ),
       ];
 
+  static List<ItemClassification> itemClassifications() => const [
+        ItemClassification(
+          code: '5020230100',
+          description: 'Bottled water',
+          keywords: 'water drinking mineral bottled bottle eau amazi',
+        ),
+        ItemClassification(
+          code: '5020230200',
+          description: 'Soap and cleansing bars',
+          keywords: 'soap bar bath cleansing detergent savon',
+        ),
+        ItemClassification(
+          code: '5020230300',
+          description: 'Soft drinks and beverages',
+          keywords: 'drink beverage soda juice water soft drink',
+        ),
+        ItemClassification(
+          code: '5010160100',
+          description: 'Dairy and milk products',
+          keywords: 'milk dairy fresh yogurt cheese lait',
+        ),
+        ItemClassification(
+          code: '5020230400',
+          description: 'Coffee and tea',
+          keywords: 'coffee tea ground beans cafe the',
+        ),
+        ItemClassification(
+          code: '5030110100',
+          description: 'Stationery and exercise books',
+          keywords: 'book exercise notebook stationery paper cahier',
+        ),
+        ItemClassification(
+          code: '5010160200',
+          description: 'Cereals and flours',
+          keywords: 'flour maize cereal rice grain meal farine',
+        ),
+        ItemClassification(
+          code: '5030210100',
+          description: 'Electronics and phone accessories',
+          keywords: 'electronics phone charger cable adapter accessory',
+        ),
+        ItemClassification(
+          code: '5010160300',
+          description: 'Sugar and sweeteners',
+          keywords: 'sugar sweetener honey sucre',
+        ),
+        ItemClassification(
+          code: '5020230500',
+          description: 'Household laundry and cleaning',
+          keywords: 'detergent laundry cleaning soap household wash',
+        ),
+      ];
+
   static List<Item> items() => [
         Item(
           itemCd: 'RW1010101000001',

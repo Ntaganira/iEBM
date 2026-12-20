@@ -254,6 +254,73 @@ void main() {
     expect(store.nextCustomerNo(), '10');
   });
 
+  test('item classification catalog supports search, suggestions and validation', () async {
+    final store = await signedInStore();
+    expect(store.itemClassifications, isNotEmpty);
+    expect(
+      store.findItemClassificationByCode('5020230100')?.description,
+      'Bottled water',
+    );
+    expect(store.findItemClassificationByCode('missing'), isNull);
+
+    final results = store.searchItemClassifications('bottled');
+    expect(results.first.code, '5020230100');
+    expect(
+      store.suggestItemClassification('Bottled Water 1L')?.code,
+      '5020230100',
+    );
+    expect(store.suggestItemClassification('zzzz'), isNull);
+  });
+
+  test('generates item codes and enforces catalog classification', () async {
+    final store = await signedInStore();
+    expect(store.nextItemCode(), 'RW1010111000001');
+
+    final invalid = Item(
+      itemCd: store.nextItemCode(),
+      itemNm: 'Unknown product',
+      itemClsCd: '',
+      dftPrc: 100,
+    );
+    expect(store.addItem(invalid), isNotNull);
+
+    final unknownClass = Item(
+      itemCd: store.nextItemCode(),
+      itemNm: 'Unknown product',
+      itemClsCd: '9999999999',
+      dftPrc: 100,
+    );
+    expect(store.addItem(unknownClass), isNotNull);
+
+    final item = Item(
+      itemCd: store.nextItemCode(),
+      itemNm: 'Bottled Water 1L',
+      itemClsCd: '5020230100',
+      dftPrc: 500,
+      aliases: const ['Amazi', 'eau', 'Amazi', 'Bottled Water 1L'],
+    );
+    expect(store.addItem(item), isNull);
+    final saved = store.items.firstWhere((entry) => entry.itemCd == item.itemCd);
+    expect(saved.aliases, ['Amazi', 'eau']);
+    expect(store.nextItemCode(), 'RW1010111000002');
+
+    final matches = await store.searchProducts('amazi');
+    expect(matches, isNotEmpty);
+    expect(matches.first.item.itemCd, item.itemCd);
+    expect(matches.first.matchedField, 'Alias');
+
+    await Future<void>.delayed(Duration.zero);
+    final reopened = await AppStore.bootstrap();
+    final persisted = reopened.items.firstWhere(
+      (entry) => entry.itemCd == item.itemCd,
+    );
+    expect(persisted.aliases, ['Amazi', 'eau']);
+    expect(
+      reopened.findItemClassificationByCode('5020230100')?.description,
+      'Bottled water',
+    );
+  });
+
   test('settings and sales persist across restarts', () async {
     final store = await signedInStore();
     store.updateSettings(

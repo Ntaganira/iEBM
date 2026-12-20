@@ -283,11 +283,13 @@ class LabeledField extends StatelessWidget {
     required this.label,
     required this.child,
     this.isRequired = false,
+    this.badge,
   });
 
   final String label;
   final Widget child;
   final bool isRequired;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +320,10 @@ class LabeledField extends StatelessWidget {
                   color: AppColors.danger,
                 ),
               ),
+            if (badge != null) ...[
+              const SizedBox(width: 6),
+              badge!,
+            ],
           ],
         ),
         const SizedBox(height: 7),

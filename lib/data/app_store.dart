@@ -32,6 +32,19 @@ class AppStore extends ChangeNotifier {
   ProductRepository? _productRepository;
   bool _productsReady = false;
 
+  static const Set<String> _classificationStopWords = {
+    'the',
+    'and',
+    'for',
+    'with',
+    'pack',
+    'pcs',
+    'new',
+    'fresh',
+    'product',
+    'item',
+  };
+
   static const List<String> statusFilters = [
     'All',
     'Approved',
@@ -43,6 +56,7 @@ class AppStore extends ChangeNotifier {
   DeviceSettings settings = DemoSeed.settings();
   List<AppUser> users = [];
   List<Item> items = [];
+  List<ItemClassification> itemClassifications = [];
   List<Customer> customers = [];
   List<Sale> sales = [];
   AppUser? currentUser;
@@ -72,6 +86,15 @@ class AppStore extends ChangeNotifier {
     }
     _productRepository = repo;
     _productsReady = true;
+    try {
+      final loaded = await repo.loadClassifications();
+      itemClassifications = loaded.isEmpty
+          ? DemoSeed.itemClassifications()
+          : loaded;
+    } catch (error) {
+      debugPrint('Item classifications unavailable, using built-in catalog: $error');
+      itemClassifications = DemoSeed.itemClassifications();
+    }
   }
 
   Future<void> _migrateAndLoadProducts(ProductRepository repo) async {
@@ -590,6 +613,176 @@ class AppStore extends ChangeNotifier {
   // Items
   // ---------------------------------------------------------------------------
 
+  List<String> _cleanAliases(String name, Iterable<String> aliases) {
+    final seen = <String>{};
+    final result = <String>[];
+    final nameKey = name.trim().toLowerCase();
+    for (final raw in aliases) {
+      final value = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (value.isEmpty) continue;
+      final key = value.toLowerCase();
+      if (key == nameKey) continue;
+      if (seen.add(key)) result.add(value);
+    }
+    return result;
+  }
+
+  String? _classificationError(String code) {
+    final trimmed = code.trim();
+    if (trimmed.isEmpty) return 'Item class is required.';
+    if (itemClassifications.isNotEmpty &&
+        findItemClassificationByCode(trimmed) == null) {
+      return 'Select a valid item class from the catalog.';
+    }
+    return null;
+  }
+
+  ItemClassification? findItemClassificationByCode(String code) {
+    final needle = code.trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    for (final entry in itemClassifications) {
+      if (entry.code.toLowerCase() == needle) return entry;
+    }
+    return null;
+  }
+
+  List<ItemClassification> searchItemClassifications(
+    String query, {
+    int limit = 8,
+  }) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return itemClassifications.take(limit).toList();
+    final qTokens = ProductSearchEngine.tokenize(q);
+    final scored = <({ItemClassification item, double score})>[];
+    for (final entry in itemClassifications) {
+      final code = entry.code.toLowerCase();
+      final desc = entry.description.toLowerCase();
+      final descWords = desc.split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty);
+      final keywords = ProductSearchEngine.tokenize(entry.keywords);
+      var score = 0.0;
+      if (code == q) {
+        score = 200;
+      } else if (code.startsWith(q)) {
+        score = 160 - (code.length - q.length) * 0.5;
+      } else if (code.contains(q)) {
+        score = 140;
+      }
+      if (desc == q) {
+        if (score < 130) score = 130;
+      } else if (desc.startsWith(q)) {
+        if (score < 120) score = 120;
+      } else if (desc.contains(q)) {
+        if (score < 110) score = 110;
+      }
+      if (qTokens.isNotEmpty) {
+        var matched = 0.0;
+        for (final token in qTokens) {
+          var best = 0.0;
+          for (final word in [code, ...descWords, ...keywords]) {
+            if (word.isEmpty) continue;
+            if (word == token) {
+              best = 1;
+              break;
+            }
+            if (token.length >= 2 && word.startsWith(token)) {
+              if (0.9 > best) best = 0.9;
+            } else if (token.length >= 4 && word.contains(token)) {
+              if (0.75 > best) best = 0.75;
+            }
+          }
+          matched += best;
+        }
+        final coverage = matched / qTokens.length;
+        if (coverage > 0) {
+          final tokenScore = 40 + coverage * 70;
+          if (tokenScore > score) score = tokenScore;
+        }
+      }
+      if (score > 0) scored.add((item: entry, score: score));
+    }
+    scored.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      if (byScore != 0) return byScore;
+      return a.item.code.compareTo(b.item.code);
+    });
+    return scored.take(limit).map((entry) => entry.item).toList();
+  }
+
+  ItemClassification? suggestItemClassification(String text) {
+    final query = text.trim();
+    if (query.isEmpty) return null;
+    final compactQuery = ProductSearchEngine.compact(query);
+    if (compactQuery.isEmpty) return null;
+    final tokens = ProductSearchEngine.tokenize(query)
+        .where(
+          (token) =>
+              token.length >= 3 && !_classificationStopWords.contains(token),
+        )
+        .toList();
+    ItemClassification? best;
+    var bestScore = 0.0;
+    for (final entry in itemClassifications) {
+      final descCompact = ProductSearchEngine.compact(entry.description);
+      final descTokens = ProductSearchEngine.tokenize(entry.description);
+      final keywordTokens = ProductSearchEngine.tokenize(entry.keywords);
+      var score = 0.0;
+      if (descCompact.length >= 4) {
+        if (descCompact == compactQuery) {
+          score += 90;
+        } else if (descCompact.contains(compactQuery) ||
+            (compactQuery.contains(descCompact) &&
+                compactQuery.length <= descCompact.length + 12)) {
+          score += 72;
+        }
+      }
+      for (final token in tokens) {
+        if (descTokens.any(
+          (word) =>
+              word == token ||
+              (word.length >= 4 && token.length >= 4 && word.startsWith(token)),
+        )) {
+          score += 18;
+        } else if (keywordTokens.any(
+          (word) =>
+              word == token ||
+              (word.length >= 4 &&
+                  token.length >= 4 &&
+                  (word.startsWith(token) || token.startsWith(word))),
+        )) {
+          score += 13;
+        }
+      }
+      if (tokens.isEmpty && score == 0) continue;
+      if (score > bestScore) {
+        bestScore = score;
+        best = entry;
+      }
+    }
+    return bestScore >= 13 ? best : null;
+  }
+
+  String nextItemCode() {
+    const prefix = 'RW1010111';
+    final pattern = RegExp('^$prefix(\\d{6})\$');
+    final used = <String>{};
+    var maxSeq = 0;
+    for (final item in items) {
+      final code = item.itemCd.trim();
+      used.add(code.toLowerCase());
+      final match = pattern.firstMatch(code);
+      if (match != null) {
+        final seq = int.tryParse(match.group(1) ?? '') ?? 0;
+        if (seq > maxSeq) maxSeq = seq;
+      }
+    }
+    var next = maxSeq + 1;
+    while (true) {
+      final candidate = '$prefix${next.toString().padLeft(6, '0')}';
+      if (!used.contains(candidate.toLowerCase())) return candidate;
+      next += 1;
+    }
+  }
+
   String? _barcodeConflict(String barcode, {String? excludeItemCd}) {
     final needle = barcode.trim().toLowerCase();
     if (needle.isEmpty) return null;
@@ -612,11 +805,15 @@ class AppStore extends ChangeNotifier {
     if (items.any((i) => i.itemCd.trim().toLowerCase() == code.toLowerCase())) {
       return 'An item with this code already exists.';
     }
+    final classError = _classificationError(item.itemClsCd);
+    if (classError != null) return classError;
     final barcodeError = _barcodeConflict(item.bcd);
     if (barcodeError != null) return barcodeError;
     item.itemCd = code;
     item.itemNm = item.itemNm.trim();
+    item.itemClsCd = item.itemClsCd.trim();
     item.bcd = item.bcd.trim();
+    item.aliases = _cleanAliases(item.itemNm, item.aliases);
     items.insert(0, item);
     _persistUpsert(item);
     notifyListeners();
@@ -636,11 +833,15 @@ class AppStore extends ChangeNotifier {
         items.any((i) => i.itemCd.toLowerCase() == code.toLowerCase())) {
       return 'An item with this code already exists.';
     }
+    final classError = _classificationError(updated.itemClsCd);
+    if (classError != null) return classError;
     final barcodeError = _barcodeConflict(updated.bcd, excludeItemCd: previousCode);
     if (barcodeError != null) return barcodeError;
     updated.itemCd = code;
     updated.itemNm = updated.itemNm.trim();
+    updated.itemClsCd = updated.itemClsCd.trim();
     updated.bcd = updated.bcd.trim();
+    updated.aliases = _cleanAliases(updated.itemNm, updated.aliases);
     items[index] = updated;
     _persistUpsert(updated, previousItemCd: previousCode);
     notifyListeners();

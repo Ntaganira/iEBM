@@ -36,7 +36,8 @@ class ProductSearchEngine {
   }
 
   static List<String> tokensForItem(Item item) => tokenize(
-        '${item.itemNm} ${item.itemCd} ${item.bcd} ${item.partNo} ${item.batchNo}',
+        '${item.itemNm} ${item.itemCd} ${item.bcd} ${item.partNo} ${item.batchNo} '
+        '${item.aliases.join(' ')}',
       );
 
   static List<ProductMatch> rank(
@@ -79,6 +80,7 @@ class ProductSearchEngine {
     final partNorm = compact(item.partNo);
     final nameNorm = normalize(item.itemNm);
     final nameCompact = compact(item.itemNm);
+    final aliasTokens = <String>[];
 
     if (bcdNorm.isNotEmpty) {
       if (bcdNorm == qCompact) {
@@ -129,24 +131,41 @@ class ProductSearchEngine {
       }
     }
 
+    for (final alias in item.aliases) {
+      final aliasNorm = normalize(alias);
+      if (aliasNorm.isEmpty) continue;
+      final aliasCompact = compact(alias);
+      aliasTokens.addAll(tokenize(alias));
+      if (aliasNorm == qNorm || aliasCompact == qCompact) {
+        consider(1190, 'Alias');
+      } else if (aliasNorm.contains(qNorm)) {
+        consider(790 + 140 * qCompact.length / aliasCompact.length, 'Alias');
+      } else if (aliasCompact.contains(qCompact)) {
+        consider(750 + 140 * qCompact.length / aliasCompact.length, 'Alias');
+      }
+    }
+
     final nameTokens = tokenize(item.itemNm);
     final codeTokens = tokenize(
       '${item.itemCd} ${item.bcd} ${item.partNo} ${item.batchNo}',
     );
-    final allTokens = <String>{...nameTokens, ...codeTokens}.toList();
+    final allTokens = <String>{...nameTokens, ...aliasTokens, ...codeTokens}.toList();
     if (qTokens.isNotEmpty && allTokens.isNotEmpty) {
       var matchedWeight = 0.0;
       var inNameOnly = true;
+      var inAliasOnly = true;
       var inCodeOnly = true;
       for (final token in qTokens) {
         final weight = _tokenWeight(token, allTokens);
         if (weight <= 0) {
           inNameOnly = false;
+          inAliasOnly = false;
           inCodeOnly = false;
           continue;
         }
         matchedWeight += weight;
         if (!_hasTokenMatch(token, nameTokens)) inNameOnly = false;
+        if (!_hasTokenMatch(token, aliasTokens)) inAliasOnly = false;
         if (!_hasTokenMatch(token, codeTokens)) inCodeOnly = false;
       }
       final coverage = matchedWeight / qTokens.length;
@@ -157,7 +176,11 @@ class ProductSearchEngine {
         final score = 320 + coverage * 520 + matchedWeight * 25;
         final field = inCodeOnly
             ? 'Item code'
-            : (inNameOnly ? 'Product name' : 'Keywords');
+            : inNameOnly
+                ? 'Product name'
+                : inAliasOnly
+                    ? 'Alias'
+                    : 'Keywords';
         consider(score, field);
       }
     }

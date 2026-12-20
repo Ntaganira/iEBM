@@ -78,7 +78,8 @@ class ItemsPageState extends State<ItemsPage> {
           item.itemClsCd.toLowerCase().contains(needle) ||
           item.bcd.toLowerCase().contains(needle) ||
           item.partNo.toLowerCase().contains(needle) ||
-          item.batchNo.toLowerCase().contains(needle);
+          item.batchNo.toLowerCase().contains(needle) ||
+          item.aliases.any((alias) => alias.toLowerCase().contains(needle));
     }).toList();
 
     return SingleChildScrollView(
