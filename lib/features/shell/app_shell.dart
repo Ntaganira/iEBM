@@ -495,41 +495,26 @@ class _Sidebar extends StatelessWidget {
                   padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 8),
                   children: [
                     _NavTile(
-                      icon: Icons.tune_rounded,
-                      label: 'Environment',
-                      active: section.isEnvironmentSubpage,
-                      expanded: envExpanded,
+                      icon: Icons.point_of_sale_rounded,
+                      label: 'Point of Sale',
+                      active: section == AppSection.pos,
                       collapsed: !expanded,
-                      onTap: onToggleEnv,
+                      onTap: () => onSelect(AppSection.pos),
                     ),
-                    if (expanded && envExpanded)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 18, bottom: 6),
-                        child: Column(
-                          children: [
-                            _SubNavTile(
-                              label: 'User Management',
-                              active: section == AppSection.users,
-                              onTap: () => onSelect(AppSection.users),
-                            ),
-                            _SubNavTile(
-                              label: 'Change Password',
-                              active: section == AppSection.changePassword,
-                              onTap: () => onSelect(AppSection.changePassword),
-                            ),
-                            _SubNavTile(
-                              label: 'System Setting',
-                              active: section == AppSection.settings,
-                              onTap: () => onSelect(AppSection.settings),
-                            ),
-                            _SubNavTile(
-                              label: 'Currency Management',
-                              active: section == AppSection.codes,
-                              onTap: () => onSelect(AppSection.codes),
-                            ),
-                          ],
-                        ),
-                      ),
+                    _NavTile(
+                      icon: Icons.receipt_long_outlined,
+                      label: 'Sales Management',
+                      active: section == AppSection.sales,
+                      collapsed: !expanded,
+                      onTap: () => onSelect(AppSection.sales),
+                    ),
+                    _NavTile(
+                      icon: Icons.people_outline_rounded,
+                      label: 'Customer Management',
+                      active: section == AppSection.customers,
+                      collapsed: !expanded,
+                      onTap: () => onSelect(AppSection.customers),
+                    ),
                     _NavTile(
                       icon: Icons.category_outlined,
                       label: 'Item Management',
@@ -543,27 +528,6 @@ class _Sidebar extends StatelessWidget {
                       active: section == AppSection.locations,
                       collapsed: !expanded,
                       onTap: () => onSelect(AppSection.locations),
-                    ),
-                    _NavTile(
-                      icon: Icons.people_outline_rounded,
-                      label: 'Customer Management',
-                      active: section == AppSection.customers,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.customers),
-                    ),
-                    _NavTile(
-                      icon: Icons.point_of_sale_rounded,
-                      label: 'Point of Sale',
-                      active: section == AppSection.pos,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.pos),
-                    ),
-                    _NavTile(
-                      icon: Icons.receipt_long_outlined,
-                      label: 'Sales Management',
-                      active: section == AppSection.sales,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.sales),
                     ),
                     _NavTile(
                       icon: Icons.shopping_cart_outlined,
@@ -586,6 +550,53 @@ class _Sidebar extends StatelessWidget {
                       collapsed: !expanded,
                       onTap: () => onSelect(AppSection.stock),
                     ),
+                    _NavTile(
+                      icon: Icons.tune_rounded,
+                      label: 'Environment',
+                      active: section.isEnvironmentSubpage,
+                      expanded: envExpanded,
+                      collapsed: !expanded,
+                      onTap: onToggleEnv,
+                    ),
+                    if (expanded && envExpanded)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Container(
+                          margin: const EdgeInsets.only(left: 12),
+                          padding: const EdgeInsets.only(left: 6),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.22),
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              _SubNavTile(
+                                label: 'User Management',
+                                active: section == AppSection.users,
+                                onTap: () => onSelect(AppSection.users),
+                              ),
+                              _SubNavTile(
+                                label: 'Change Password',
+                                active: section == AppSection.changePassword,
+                                onTap: () => onSelect(AppSection.changePassword),
+                              ),
+                              _SubNavTile(
+                                label: 'System Setting',
+                                active: section == AppSection.settings,
+                                onTap: () => onSelect(AppSection.settings),
+                              ),
+                              _SubNavTile(
+                                label: 'Currency Management',
+                                active: section == AppSection.codes,
+                                onTap: () => onSelect(AppSection.codes),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
