@@ -7,6 +7,7 @@ import 'package:iebm/app.dart';
 import 'package:iebm/core/theme/app_theme.dart';
 import 'package:iebm/data/app_store.dart';
 import 'package:iebm/data/store_scope.dart';
+import 'package:iebm/features/customers/customer_picker.dart';
 import 'package:iebm/features/items/item_dialog.dart';
 import 'package:iebm/features/items/items_page.dart';
 import 'package:iebm/features/locations/locations_page.dart';
@@ -418,7 +419,90 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('pos page renders location and color filters on a compact screen', (
+  testWidgets('pos redesign shows scan actions, warehouse pills and cart checkout', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await tester.runAsync(AppStore.bootstrap);
+    expect(store, isNotNull);
+    expect(store!.login('admin', '1234'), isNull);
+    var scans = 0;
+
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: PosPage(onScan: () => scans++)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Invoice Type'), findsNothing);
+    expect(find.text('Date'), findsNothing);
+    expect(find.text('Currency'), findsNothing);
+    expect(find.text('Search Products'), findsNothing);
+    expect(find.text('Scan / Search'), findsNothing);
+    expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText ==
+                'Search by barcode, code, name or keywords...',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+    expect(find.text('Kalisimbi'), findsWidgets);
+    expect(find.text('Muhabura'), findsWidgets);
+    expect(find.text('Cold Room A'), findsWidgets);
+    expect(find.byIcon(Icons.location_on_outlined), findsWidgets);
+    expect(find.text('Items Cart (0 items)'), findsOneWidget);
+    expect(find.textContaining('Current Cart'), findsNothing);
+    expect(find.byType(CustomerPickerField), findsOneWidget);
+    expect(find.text('Clear Cart'), findsOneWidget);
+    expect(find.text('Customer'), findsOneWidget);
+    expect(find.text(' *'), findsOneWidget);
+    expect(find.text('Select customer'), findsOneWidget);
+    expect(find.textContaining('Walk-in Customer'), findsNothing);
+
+    await tester.tap(find.byTooltip('Scan barcode or label'));
+    await tester.pump();
+    expect(scans, 1);
+
+    await tester.tap(find.text('Cooking Oil 1L'));
+    await tester.pump();
+    expect(find.text('Items Cart (1 item)'), findsOneWidget);
+    final grandTotal = tester.widget<Text>(find.text('Grand Total'));
+    expect(grandTotal.style?.color, Colors.white);
+    expect(grandTotal.style?.fontWeight, FontWeight.w800);
+    final banners = tester.widgetList<Container>(
+      find.ancestor(
+        of: find.text('Grand Total'),
+        matching: find.byType(Container),
+      ),
+    );
+    expect(
+      banners.any(
+        (container) =>
+            container.decoration is BoxDecoration &&
+            (container.decoration! as BoxDecoration).color == AppColors.navy,
+      ),
+      isTrue,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('pos redesign renders location and color filters compactly', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -435,7 +519,7 @@ void main() {
         store: store,
         child: MaterialApp(
           theme: AppTheme.light,
-          home: const Scaffold(body: PosPage()),
+          home: Scaffold(body: PosPage(onScan: () {})),
         ),
       ),
     );
@@ -445,6 +529,12 @@ void main() {
     expect(find.text('All colors'), findsOneWidget);
     expect(find.text('Cooking Oil 1L'), findsOneWidget);
     expect(find.textContaining('Cold Room A'), findsWidgets);
+    expect(find.text('Scan / Search'), findsNothing);
+    expect(find.text('Items Cart (0 items)'), findsOneWidget);
+    expect(find.byType(CustomerPickerField), findsOneWidget);
+    expect(find.text('Clear Cart'), findsOneWidget);
+    expect(find.text('Customer'), findsOneWidget);
+    expect(find.text('Select customer'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

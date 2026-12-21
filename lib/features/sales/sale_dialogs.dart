@@ -48,7 +48,6 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
     if (_initialised) return;
     _initialised = true;
     final store = StoreScope.of(context);
-    if (store.customers.isNotEmpty) _custNo = store.customers.first.custNo;
     if (store.items.isNotEmpty) _itemCd = store.items.first.itemCd;
   }
 
@@ -209,8 +208,6 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
         break;
       }
     }
-    selectedCustomer ??=
-        store.customers.isEmpty ? null : store.customers.first;
     final itemValue = store.items.any((i) => i.itemCd == _itemCd)
         ? _itemCd
         : (store.items.isEmpty ? '' : store.items.first.itemCd);

@@ -13,8 +13,6 @@ import '../customers/customer_picker.dart';
 import '../locations/location_common.dart';
 import '../locations/location_picker_dialog.dart';
 
-const _invoiceTypes = ['Standard Invoice'];
-const _currencies = ['RWF'];
 const _categories = [
   'All',
   'Food & Beverage',
@@ -119,10 +117,7 @@ class PosPageState extends State<PosPage> {
   final FocusNode _searchFocus = FocusNode();
   final List<SaleDraft> _drafts = [];
 
-  DateTime _date = DateTime.now();
   String _custNo = '';
-  String _invoiceType = 'Standard Invoice';
-  String _currency = 'RWF';
   String _category = 'All';
   String _query = '';
   String? _locationFilterId;
@@ -132,16 +127,6 @@ class PosPageState extends State<PosPage> {
   List<Item>? _searchResults;
   int _searchSequence = 0;
   int _page = 0;
-  bool _initialised = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_initialised) return;
-    _initialised = true;
-    final store = StoreScope.of(context);
-    if (store.customers.isNotEmpty) _custNo = store.customers.first.custNo;
-  }
 
   @override
   void dispose() {
@@ -154,8 +139,8 @@ class PosPageState extends State<PosPage> {
   void _onProductSearchChanged(String value) {
     setState(() {
       _query = value;
-      _page = 0;
       _searchResults = null;
+      _page = 0;
     });
     _scheduleProductSearch();
   }
@@ -178,7 +163,6 @@ class PosPageState extends State<PosPage> {
         if (!mounted || sequence != _searchSequence) return;
         setState(() {
           _searchResults = matches.map((match) => match.item).toList();
-          _page = 0;
         });
       } catch (_) {
         if (!mounted || sequence != _searchSequence) return;
@@ -191,8 +175,8 @@ class PosPageState extends State<PosPage> {
     if (_locationFilterId == locationId) return;
     setState(() {
       _locationFilterId = locationId;
-      _page = 0;
       _searchResults = null;
+      _page = 0;
     });
     _scheduleProductSearch();
   }
@@ -214,8 +198,8 @@ class PosPageState extends State<PosPage> {
     if (_colorFilterHex == normalized) return;
     setState(() {
       _colorFilterHex = normalized;
-      _page = 0;
       _searchResults = null;
+      _page = 0;
     });
     _scheduleProductSearch();
   }
@@ -224,7 +208,7 @@ class PosPageState extends State<PosPage> {
     for (final customer in store.customers) {
       if (customer.custNo == _custNo) return customer;
     }
-    return store.customers.isEmpty ? null : store.customers.first;
+    return null;
   }
 
   List<Item> _visibleItems(AppStore store, List<Item> items) {
@@ -404,8 +388,6 @@ class PosPageState extends State<PosPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFilterBar(store),
-          const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
               if (constraints.maxWidth < 1060) {
@@ -430,115 +412,6 @@ class PosPageState extends State<PosPage> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildFilterBar(AppStore store) {
-    final customer = _selectedCustomer(store);
-    final customerField = LabeledField(
-      label: 'Customer',
-      child: CustomerPickerField(
-        customer: customer,
-        onChanged: (picked) => setState(() => _custNo = picked.custNo),
-      ),
-    );
-    final invoiceTypeField = LabeledField(
-      label: 'Invoice Type',
-      child: AppDropdown<String>(
-        value: _invoiceType,
-        items: dropdownOptions([
-          for (final type in _invoiceTypes) (value: type, label: type),
-        ]),
-        onChanged: (value) =>
-            setState(() => _invoiceType = value ?? 'Standard Invoice'),
-      ),
-    );
-    final dateField = LabeledField(
-      label: 'Date',
-      child: AppDateField(
-        value: _date,
-        width: null,
-        onChanged: (value) => setState(() => _date = value),
-      ),
-    );
-    final currencyField = LabeledField(
-      label: 'Currency',
-      child: AppDropdown<String>(
-        value: _currency,
-        items: dropdownOptions([
-          for (final currency in _currencies)
-            (value: currency, label: currency),
-        ]),
-        onChanged: (value) => setState(() => _currency = value ?? 'RWF'),
-      ),
-    );
-    final searchButton = FilledButton.icon(
-      onPressed: () => _searchFocus.requestFocus(),
-      icon: const Icon(Icons.search_rounded, size: 18),
-      label: const Text('Search Products'),
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 1000) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(flex: 30, child: customerField),
-              const SizedBox(width: 12),
-              Expanded(flex: 22, child: invoiceTypeField),
-              const SizedBox(width: 12),
-              Expanded(flex: 20, child: dateField),
-              const SizedBox(width: 12),
-              Expanded(flex: 16, child: currencyField),
-              const SizedBox(width: 12),
-              searchButton,
-            ],
-          );
-        }
-        if (constraints.maxWidth >= 620) {
-          return Column(
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(flex: 3, child: customerField),
-                  const SizedBox(width: 12),
-                  Expanded(flex: 2, child: invoiceTypeField),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(flex: 2, child: dateField),
-                  const SizedBox(width: 12),
-                  Expanded(flex: 2, child: currencyField),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: SizedBox(width: double.infinity, child: searchButton),
-                  ),
-                ],
-              ),
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            customerField,
-            const SizedBox(height: 12),
-            invoiceTypeField,
-            const SizedBox(height: 12),
-            dateField,
-            const SizedBox(height: 12),
-            currencyField,
-            const SizedBox(height: 12),
-            searchButton,
-          ],
-        );
-      },
     );
   }
 
@@ -591,23 +464,24 @@ class PosPageState extends State<PosPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppInput(
-            controller: _searchController,
-            focusNode: _searchFocus,
-            hint: 'Search by barcode, code, name or keywords...',
-            prefixIcon: Icons.search_rounded,
-            suffix: widget.onScan == null
-                ? null
-                : IconButton(
-                    tooltip: 'Scan barcode or label',
-                    onPressed: widget.onScan,
-                    icon: const Icon(
-                      Icons.qr_code_scanner_rounded,
-                      size: 19,
-                      color: AppColors.navy,
-                    ),
-                  ),
-            onChanged: _onProductSearchChanged,
+          SizedBox(
+            width: double.infinity,
+            child: AppInput(
+              controller: _searchController,
+              focusNode: _searchFocus,
+              hint: 'Search by barcode, code, name or keywords...',
+              prefixIcon: Icons.search_rounded,
+              suffix: IconButton(
+                tooltip: 'Scan barcode or label',
+                onPressed: widget.onScan,
+                icon: const Icon(
+                  Icons.qr_code_scanner_rounded,
+                  size: 19,
+                  color: AppColors.navy,
+                ),
+              ),
+              onChanged: _onProductSearchChanged,
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -699,6 +573,8 @@ class PosPageState extends State<PosPage> {
   }
 
   Widget _buildCartCard(SaleTaxSummary summary) {
+    final store = StoreScope.of(context);
+    final customer = _selectedCustomer(store);
     final itemCount = _drafts.fold<double>(0, (sum, draft) => sum + draft.qty);
     final countLabel = itemCount == 1 ? 'item' : 'items';
 
@@ -711,44 +587,84 @@ class PosPageState extends State<PosPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(
-                  Icons.shopping_cart_outlined,
-                  size: 20,
-                  color: AppColors.navy,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Current Cart (${_qtyText(itemCount)} $countLabel)',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.shopping_cart_outlined,
+                      size: 20,
                       color: AppColors.navy,
-                      letterSpacing: -0.2,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Items Cart (${_qtyText(itemCount)} $countLabel)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navy,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.danger,
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    side: const BorderSide(color: Color(0xFFF0C2C2)),
-                    textStyle: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  onPressed: _clearCart,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                  label: const Text('Clear Cart'),
+                const SizedBox(height: 10),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final customerField = LabeledField(
+                      label: 'Customer',
+                      isRequired: true,
+                      child: CustomerPickerField(
+                        customer: customer,
+                        onChanged: (picked) =>
+                            setState(() => _custNo = picked.custNo),
+                      ),
+                    );
+                    final clearButton = OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        side: const BorderSide(color: Color(0xFFF0C2C2)),
+                        textStyle: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: _clearCart,
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: const Text('Clear Cart'),
+                    );
+                    if (constraints.maxWidth < 300) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          customerField,
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: clearButton,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(child: customerField),
+                        const SizedBox(width: 8),
+                        clearButton,
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -1085,30 +1001,35 @@ class PosPageState extends State<PosPage> {
           const SizedBox(height: 6),
           _totalRow('VAT (18%)', formatMoney(summary.totTaxAmt)),
           const SizedBox(height: 10),
-          const Divider(color: Color(0xFFD7E3F4), height: 1),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Grand Total',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navy,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.navy,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Grand Total',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                formatMoney(summary.totAmt),
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.navy,
-                  letterSpacing: -0.3,
+                Text(
+                  formatMoney(summary.totAmt),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.3,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1188,6 +1109,31 @@ class _ProductCard extends StatelessWidget {
   final Item item;
   final VoidCallback onTap;
 
+  ({String name, Color color})? _warehouseBadge(
+    AppStore store,
+    List<({StorageLocation location, double quantity})> allocations,
+  ) {
+    if (allocations.isEmpty) return null;
+    StorageLocation? zone;
+    var top = allocations.first.location;
+    final seen = <String>{};
+    var current = allocations.first.location;
+    while (seen.add(current.id)) {
+      top = current;
+      if (current.levelType == StorageLevel.zone) zone = current;
+      final parentId = current.parentId;
+      if (parentId == null) break;
+      final parent = store.locationById(parentId);
+      if (parent == null) break;
+      current = parent;
+    }
+    final source = zone ?? top;
+    return (
+      name: source.name,
+      color: parseLocationColor(store.effectiveColorHex(source.id)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
@@ -1198,6 +1144,7 @@ class _ProductCard extends StatelessWidget {
             ? image.thumbnailBytes
             : image.imageBytes);
     final allocations = store.allocationsFor(item.itemCd);
+    final badge = _warehouseBadge(store, allocations);
     return Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
@@ -1260,30 +1207,13 @@ class _ProductCard extends StatelessWidget {
                   color: AppColors.navy,
                 ),
               ),
-              if (allocations.isNotEmpty) ...[
+              if (badge != null) ...[
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    for (final entry in allocations.take(2))
-                      LocationTag(
-                        label: store.locationPathLabel(entry.location.id),
-                        color: parseLocationColor(
-                          store.effectiveColorHex(entry.location.id),
-                        ),
-                        maxWidth: 130,
-                      ),
-                    if (allocations.length > 2)
-                      Text(
-                        '+${allocations.length - 2} more',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                  ],
+                LocationTag(
+                  label: badge.name,
+                  color: badge.color,
+                  icon: Icons.location_on_outlined,
+                  maxWidth: 150,
                 ),
               ],
             ],
