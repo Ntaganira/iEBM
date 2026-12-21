@@ -17,4 +17,21 @@ abstract class ProductRepository {
   Future<List<ProductMatch>> search(String query, {int limit = 30});
 
   Future<List<ItemClassification>> loadClassifications();
+
+  Future<List<StorageLocation>> loadLocations();
+
+  Future<void> saveLocation(StorageLocation location);
+
+  Future<void> deleteLocation(String locationId);
+
+  Future<List<ProductImage>> loadImages();
+
+  Future<void> saveImages(String itemCd, List<ProductImage> images);
+
+  Future<List<ProductLocation>> loadProductLocations();
+
+  Future<void> saveProductLocations(
+    String itemCd,
+    List<ProductLocation> locations,
+  );
 }

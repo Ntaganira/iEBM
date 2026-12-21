@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/utils/formatters.dart';
 import '../core/utils/tax_engine.dart';
@@ -28,6 +29,21 @@ class AppStore extends ChangeNotifier {
   static const _kProductsMigrated = 'iebm.products.migrated';
   static const _kCustomers = 'iebm.customers';
   static const _kSales = 'iebm.sales';
+  static const _kLocationsSeeded = 'iebm.locations.seeded';
+
+  static const String defaultLocationColorHex = '#0B295B';
+  static const String defaultLocationColorName = 'Navy';
+  static const List<({String hex, String name})> locationPalette = [
+    (hex: '#1E9E6A', name: 'Emerald'),
+    (hex: '#6B46C1', name: 'Purple'),
+    (hex: '#2563EB', name: 'Blue'),
+    (hex: '#0B295B', name: 'Navy'),
+    (hex: '#D97706', name: 'Amber'),
+    (hex: '#DC2626', name: 'Red'),
+    (hex: '#0D9488', name: 'Teal'),
+    (hex: '#DB2777', name: 'Pink'),
+    (hex: '#64748B', name: 'Slate'),
+  ];
 
   ProductRepository? _productRepository;
   bool _productsReady = false;
@@ -57,6 +73,9 @@ class AppStore extends ChangeNotifier {
   List<AppUser> users = [];
   List<Item> items = [];
   List<ItemClassification> itemClassifications = [];
+  List<StorageLocation> storageLocations = [];
+  final Map<String, List<ProductImage>> _imagesByItem = {};
+  final Map<String, List<ProductLocation>> _allocationsByItem = {};
   List<Customer> customers = [];
   List<Sale> sales = [];
   AppUser? currentUser;
@@ -94,6 +113,110 @@ class AppStore extends ChangeNotifier {
     } catch (error) {
       debugPrint('Item classifications unavailable, using built-in catalog: $error');
       itemClassifications = DemoSeed.itemClassifications();
+    }
+    await _loadCatalogExtras(repo);
+  }
+
+  Future<void> _loadCatalogExtras(ProductRepository repo) async {
+    storageLocations = [];
+    _imagesByItem.clear();
+    _allocationsByItem.clear();
+    var seedAllocations = false;
+    try {
+      final storedLocations = await repo.loadLocations();
+      if (storedLocations.isNotEmpty) {
+        storageLocations = storedLocations;
+        if (_prefs.getBool(_kLocationsSeeded) != true) {
+          await _prefs.setBool(_kLocationsSeeded, true);
+          seedAllocations = true;
+        }
+      } else if (_prefs.getBool(_kLocationsSeeded) != true) {
+        storageLocations = List<StorageLocation>.of(DemoSeed.storageLocations());
+        for (final location in storageLocations) {
+          await repo.saveLocation(location);
+        }
+        await _prefs.setBool(_kLocationsSeeded, true);
+        seedAllocations = true;
+      }
+    } catch (error) {
+      debugPrint('Storage locations unavailable, using built-in demo tree: $error');
+      if (storageLocations.isEmpty) {
+        storageLocations = List<StorageLocation>.of(DemoSeed.storageLocations());
+        seedAllocations = true;
+      }
+    }
+    try {
+      final images = await repo.loadImages();
+      for (final image in images) {
+        final key = _itemKey(image.itemCd);
+        if (key.isEmpty) continue;
+        (_imagesByItem[key] ??= []).add(image);
+      }
+      for (final entry in _imagesByItem.entries) {
+        entry.value.sort((a, b) {
+          final byOrder = a.sortOrder.compareTo(b.sortOrder);
+          if (byOrder != 0) return byOrder;
+          return a.id.compareTo(b.id);
+        });
+      }
+    } catch (error) {
+      debugPrint('Product images unavailable: $error');
+    }
+    try {
+      final allocations = await repo.loadProductLocations();
+      for (final allocation in allocations) {
+        final key = _itemKey(allocation.itemCd);
+        if (key.isEmpty) continue;
+        (_allocationsByItem[key] ??= []).add(allocation);
+      }
+      if (_allocationsByItem.isEmpty && seedAllocations) {
+        await _seedDemoAllocations(repo);
+      }
+    } catch (error) {
+      debugPrint('Product location allocations unavailable: $error');
+    }
+  }
+
+  Future<void> _seedDemoAllocations(ProductRepository repo) async {
+    final locationIds = storageLocations.map((location) => location.id).toSet();
+    if (locationIds.isEmpty) return;
+    final demo = DemoSeed.productLocationQuantities();
+    for (final item in items) {
+      final weights = demo[item.itemCd];
+      if (weights == null) continue;
+      final filtered = <MapEntry<String, double>>[
+        for (final entry in weights.entries)
+          if (locationIds.contains(entry.key) && entry.value > 0) entry,
+      ];
+      if (filtered.isEmpty) continue;
+      final totalWeight = filtered.fold<double>(0, (sum, e) => sum + e.value);
+      if (totalWeight <= 0 || item.stock <= 0) continue;
+      final allocations = <ProductLocation>[];
+      var remaining = item.stock;
+      for (var i = 0; i < filtered.length; i++) {
+        final entry = filtered[i];
+        final isLast = i == filtered.length - 1;
+        final raw = item.stock * entry.value / totalWeight;
+        final qty = isLast
+            ? ((remaining * 100).round() / 100)
+            : ((raw * 100).round() / 100);
+        remaining = ((remaining - qty) * 100).round() / 100;
+        if (qty <= 0) continue;
+        allocations.add(
+          ProductLocation(
+            itemCd: item.itemCd,
+            locationId: entry.key,
+            quantity: qty,
+          ),
+        );
+      }
+      if (allocations.isEmpty) continue;
+      _allocationsByItem[_itemKey(item.itemCd)] = allocations;
+      try {
+        await repo.saveProductLocations(item.itemCd, allocations);
+      } catch (error) {
+        debugPrint('Failed to seed demo allocations for ${item.itemCd}: $error');
+      }
     }
   }
 
@@ -225,6 +348,55 @@ class AppStore extends ChangeNotifier {
           ),
     );
   }
+
+  void _persistLocation(StorageLocation location, {bool delete = false}) {
+    final repo = _productRepository;
+    if (!_productsReady || repo == null) return;
+    final action = delete
+        ? repo.deleteLocation(location.id)
+        : repo.saveLocation(StorageLocation.fromJson(location.toJson()));
+    unawaited(
+      action.then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist location ${location.id}: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistImages(String itemCd, List<ProductImage> images) {
+    final repo = _productRepository;
+    if (!_productsReady || repo == null) return;
+    final snapshot =
+        images.map((image) => ProductImage.fromJson(image.toJson())).toList();
+    unawaited(
+      repo.saveImages(itemCd, snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist images for $itemCd: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistAllocations(String itemCd, List<ProductLocation> allocations) {
+    final repo = _productRepository;
+    if (!_productsReady || repo == null) return;
+    final snapshot = allocations
+        .map((allocation) => ProductLocation.fromJson(allocation.toJson()))
+        .toList();
+    unawaited(
+      repo.saveProductLocations(itemCd, snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist allocations for $itemCd: $error');
+            },
+          ),
+    );
+  }
+
+  static String _itemKey(String itemCd) => itemCd.trim().toLowerCase();
 
   void _saveCustomers() => _prefs.setString(
       _kCustomers, jsonEncode(customers.map((e) => e.toJson()).toList()));
@@ -610,6 +782,469 @@ class AppStore extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Storage locations & product media
+  // ---------------------------------------------------------------------------
+
+  String newLocationId() => const Uuid().v4();
+
+  StorageLocation? locationById(String? id) {
+    final needle = id?.trim() ?? '';
+    if (needle.isEmpty) return null;
+    for (final location in storageLocations) {
+      if (location.id == needle) return location;
+    }
+    return null;
+  }
+
+  List<StorageLocation> childrenOf(String? parentId) {
+    final needle = parentId?.trim() ?? '';
+    final result = storageLocations
+        .where((location) => (location.parentId ?? '') == needle)
+        .toList();
+    result.sort((a, b) {
+      final byOrder = a.sortOrder.compareTo(b.sortOrder);
+      if (byOrder != 0) return byOrder;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return result;
+  }
+
+  List<StorageLocation> locationPath(String? locationId) {
+    final path = <StorageLocation>[];
+    final seen = <String>{};
+    var current = locationById(locationId);
+    while (current != null && seen.add(current.id)) {
+      path.insert(0, current);
+      current = current.parentId == null ? null : locationById(current.parentId);
+    }
+    return path;
+  }
+
+  String locationPathLabel(String? locationId, {String separator = ' > '}) {
+    final path = locationPath(locationId);
+    if (path.isEmpty) return '';
+    return path.map((location) => location.name).join(separator);
+  }
+
+  String effectiveColorHex(String? locationId) {
+    final seen = <String>{};
+    var current = locationById(locationId);
+    while (current != null && seen.add(current.id)) {
+      final hex = current.colorHex.trim();
+      if (hex.isNotEmpty) return hex.toUpperCase();
+      current = current.parentId == null ? null : locationById(current.parentId);
+    }
+    return defaultLocationColorHex;
+  }
+
+  String effectiveColorName(String? locationId) {
+    final seen = <String>{};
+    var current = locationById(locationId);
+    while (current != null && seen.add(current.id)) {
+      final hex = current.colorHex.trim();
+      if (hex.isNotEmpty) {
+        final name = current.colorName.trim();
+        if (name.isNotEmpty) return name;
+        for (final entry in locationPalette) {
+          if (entry.hex.toUpperCase() == hex.toUpperCase()) return entry.name;
+        }
+        return 'Custom';
+      }
+      current = current.parentId == null ? null : locationById(current.parentId);
+    }
+    return defaultLocationColorName;
+  }
+
+  List<({String hex, String name})> availableLocationColors() {
+    final result = <({String hex, String name})>[];
+    final seen = <String>{};
+    for (final location in storageLocations) {
+      final hex = effectiveColorHex(location.id);
+      if (seen.add(hex)) {
+        result.add((hex: hex, name: effectiveColorName(location.id)));
+      }
+    }
+    if (result.isEmpty) {
+      result.add((hex: defaultLocationColorHex, name: defaultLocationColorName));
+    }
+    return result;
+  }
+
+  Set<String> locationSubtreeIds(String? locationId) {
+    final root = locationById(locationId);
+    if (root == null) return const {};
+    final result = <String>{};
+    final queue = <StorageLocation>[root];
+    while (queue.isNotEmpty) {
+      final current = queue.removeAt(0);
+      if (!result.add(current.id)) continue;
+      queue.addAll(childrenOf(current.id));
+    }
+    return result;
+  }
+
+  String? _locationValidationError({
+    required String name,
+    required String? parentId,
+    required StorageLevel levelType,
+    required String colorHex,
+    String? editingId,
+  }) {
+    if (name.trim().isEmpty) return 'Location name is required.';
+    final trimmedParent = parentId?.trim() ?? '';
+    StorageLocation? parent;
+    if (trimmedParent.isNotEmpty) {
+      parent = locationById(trimmedParent);
+      if (parent == null) return 'Parent location was not found.';
+      if (editingId != null && parent.id == editingId) {
+        return 'A location cannot be placed inside itself.';
+      }
+      if (editingId != null &&
+          locationSubtreeIds(editingId).contains(parent.id)) {
+        return 'A location cannot be placed inside one of its children.';
+      }
+      if (levelType.index <= parent.levelType.index) {
+        return 'Choose a level below ${parent.levelType.label}.';
+      }
+    } else if (levelType != StorageLevel.store) {
+      return 'Top-level locations must use the Store / Branch level.';
+    }
+    final hex = colorHex.trim();
+    if (hex.isNotEmpty && !RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(hex)) {
+      return 'Enter a valid color hex code such as #1E9E6A.';
+    }
+    final parentKey = parent?.id ?? '';
+    final nameKey = name.trim().toLowerCase();
+    for (final existing in storageLocations) {
+      if (editingId != null && existing.id == editingId) continue;
+      if ((existing.parentId ?? '') == parentKey &&
+          existing.name.trim().toLowerCase() == nameKey) {
+        return 'A sibling location with this name already exists.';
+      }
+    }
+    if (editingId != null) {
+      for (final child in childrenOf(editingId)) {
+        if (child.levelType.index <= levelType.index) {
+          return 'Children must use a level below ${levelType.label}.';
+        }
+      }
+    }
+    return null;
+  }
+
+  String? addLocation(StorageLocation location) {
+    final error = _locationValidationError(
+      name: location.name,
+      parentId: location.parentId,
+      levelType: location.levelType,
+      colorHex: location.colorHex,
+    );
+    if (error != null) return error;
+    final id = location.id.trim().isEmpty ? newLocationId() : location.id.trim();
+    if (locationById(id) != null) return 'A location with this ID already exists.';
+    final parentKey = location.parentId?.trim() ?? '';
+    final siblings = childrenOf(parentKey.isEmpty ? null : parentKey);
+    final nextOrder = siblings.isEmpty
+        ? 1
+        : siblings.fold<int>(0, (max, e) => e.sortOrder > max ? e.sortOrder : max) + 1;
+    final saved = StorageLocation(
+      id: id,
+      parentId: parentKey.isEmpty ? null : parentKey,
+      name: location.name.trim(),
+      levelType: location.levelType,
+      colorHex: location.colorHex.trim().toUpperCase(),
+      colorName: location.colorName.trim(),
+      sortOrder: location.sortOrder > 0 ? location.sortOrder : nextOrder,
+    );
+    storageLocations.add(saved);
+    _persistLocation(saved);
+    notifyListeners();
+    return null;
+  }
+
+  String? updateLocation(String originalId, StorageLocation updated) {
+    final index = storageLocations.indexWhere((l) => l.id == originalId);
+    if (index < 0) return 'Location was not found.';
+    final error = _locationValidationError(
+      name: updated.name,
+      parentId: updated.parentId,
+      levelType: updated.levelType,
+      colorHex: updated.colorHex,
+      editingId: originalId,
+    );
+    if (error != null) return error;
+    final parentKey = updated.parentId?.trim() ?? '';
+    final saved = StorageLocation(
+      id: originalId,
+      parentId: parentKey.isEmpty ? null : parentKey,
+      name: updated.name.trim(),
+      levelType: updated.levelType,
+      colorHex: updated.colorHex.trim().toUpperCase(),
+      colorName: updated.colorName.trim(),
+      sortOrder: updated.sortOrder,
+    );
+    storageLocations[index] = saved;
+    _persistLocation(saved);
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteLocation(String locationId) {
+    final location = locationById(locationId);
+    if (location == null) return 'Location was not found.';
+    if (childrenOf(locationId).isNotEmpty) {
+      return 'Remove child locations before deleting ${location.name}.';
+    }
+    final assigned = _allocationsByItem.values.any(
+      (entries) => entries.any((entry) => entry.locationId == locationId),
+    );
+    if (assigned) {
+      return '${location.name} is assigned to stocked products. Reassign those items first.';
+    }
+    storageLocations.removeWhere((entry) => entry.id == locationId);
+    _persistLocation(location, delete: true);
+    notifyListeners();
+    return null;
+  }
+
+  List<ProductImage> imagesFor(String itemCd) {
+    final entries = _imagesByItem[_itemKey(itemCd)];
+    if (entries == null || entries.isEmpty) return const [];
+    return List<ProductImage>.unmodifiable(entries);
+  }
+
+  ProductImage? primaryImageFor(String itemCd) {
+    final images = imagesFor(itemCd);
+    if (images.isEmpty) return null;
+    for (final image in images) {
+      if (image.isPrimary) return image;
+    }
+    return images.first;
+  }
+
+  List<({StorageLocation location, double quantity})> allocationsFor(String itemCd) {
+    final entries = _allocationsByItem[_itemKey(itemCd)] ?? const [];
+    final result = <({StorageLocation location, double quantity})>[];
+    for (final entry in entries) {
+      if (entry.quantity <= 0) continue;
+      final location = locationById(entry.locationId);
+      if (location == null) continue;
+      result.add((location: location, quantity: entry.quantity));
+    }
+    result.sort((a, b) {
+      final byPath = locationPathLabel(a.location.id)
+          .toLowerCase()
+          .compareTo(locationPathLabel(b.location.id).toLowerCase());
+      if (byPath != 0) return byPath;
+      return a.location.id.compareTo(b.location.id);
+    });
+    return result;
+  }
+
+  double allocatedQuantity(String itemCd) {
+    final entries = _allocationsByItem[_itemKey(itemCd)] ?? const [];
+    return entries
+        .where((entry) => entry.quantity > 0 && locationById(entry.locationId) != null)
+        .fold<double>(0, (sum, entry) => sum + entry.quantity);
+  }
+
+  String? saveProductDetails(
+    String itemCd, {
+    List<ProductImage>? images,
+    List<ProductLocation>? allocations,
+  }) {
+    final item = items.where(
+      (candidate) => candidate.itemCd.toLowerCase() == itemCd.trim().toLowerCase(),
+    );
+    if (item.isEmpty) return 'Item was not found.';
+    final target = item.first;
+    final key = _itemKey(target.itemCd);
+    if (images != null) {
+      final normalized = <ProductImage>[];
+      for (var i = 0; i < images.length; i++) {
+        final image = images[i];
+        normalized.add(
+          image.copyWith(
+            itemCd: target.itemCd,
+            sortOrder: i,
+            isPrimary: image.isPrimary,
+          ),
+        );
+      }
+      if (normalized.isNotEmpty) {
+        var primaryIndex = normalized.indexWhere((image) => image.isPrimary);
+        if (primaryIndex < 0) primaryIndex = 0;
+        for (var i = 0; i < normalized.length; i++) {
+          normalized[i] = normalized[i].copyWith(isPrimary: i == primaryIndex);
+        }
+      }
+      if (normalized.isEmpty) {
+        _imagesByItem.remove(key);
+      } else {
+        _imagesByItem[key] = normalized;
+      }
+      _persistImages(target.itemCd, normalized);
+    }
+    if (allocations != null) {
+      final aggregated = <String, double>{};
+      for (final allocation in allocations) {
+        if (allocation.quantity < 0) {
+          return 'Location quantities cannot be negative.';
+        }
+        if (allocation.quantity == 0) continue;
+        if (locationById(allocation.locationId) == null) {
+          return 'Select a valid storage location.';
+        }
+        aggregated[allocation.locationId] =
+            (aggregated[allocation.locationId] ?? 0) + allocation.quantity;
+      }
+      final normalized = <ProductLocation>[
+        for (final entry in aggregated.entries)
+          ProductLocation(
+            itemCd: target.itemCd,
+            locationId: entry.key,
+            quantity: ((entry.value * 100).round() / 100),
+          ),
+      ];
+      final total = normalized.fold<double>(0, (sum, entry) => sum + entry.quantity);
+      if (total > target.stock) {
+        target.stock = total;
+        _persistUpsert(target);
+      }
+      if (normalized.isEmpty) {
+        _allocationsByItem.remove(key);
+      } else {
+        _allocationsByItem[key] = normalized;
+      }
+      _persistAllocations(target.itemCd, normalized);
+    }
+    notifyListeners();
+    return null;
+  }
+
+  bool itemMatchesLocationFilter(String itemCd, String? locationId) {
+    final needle = locationId?.trim() ?? '';
+    if (needle.isEmpty) return true;
+    final subtree = locationSubtreeIds(needle);
+    if (subtree.isEmpty) return false;
+    final entries = _allocationsByItem[_itemKey(itemCd)] ?? const [];
+    return entries.any(
+      (entry) => entry.quantity > 0 && subtree.contains(entry.locationId),
+    );
+  }
+
+  bool itemMatchesColorFilter(String itemCd, String? colorHex) {
+    final needle = colorHex?.trim().toUpperCase() ?? '';
+    if (needle.isEmpty) return true;
+    final entries = _allocationsByItem[_itemKey(itemCd)] ?? const [];
+    return entries.any(
+      (entry) =>
+          entry.quantity > 0 &&
+          locationById(entry.locationId) != null &&
+          effectiveColorHex(entry.locationId) == needle,
+    );
+  }
+
+  bool itemMatchesLocationText(String itemCd, String query) {
+    final needle = ProductSearchEngine.normalize(query);
+    if (needle.isEmpty) return true;
+    final entries = _allocationsByItem[_itemKey(itemCd)] ?? const [];
+    final buffer = StringBuffer();
+    for (final entry in entries) {
+      if (entry.quantity <= 0) continue;
+      final path = locationPath(entry.locationId);
+      for (final location in path) {
+        buffer
+          ..write(' ')
+          ..write(location.name)
+          ..write(' ')
+          ..write(location.levelType.label)
+          ..write(' ')
+          ..write(effectiveColorName(location.id));
+      }
+    }
+    final haystack = ProductSearchEngine.normalize(buffer.toString());
+    if (haystack.isEmpty) return false;
+    if (haystack.contains(needle)) return true;
+    final tokens = ProductSearchEngine.tokenize(query);
+    if (tokens.isEmpty) return false;
+    final hayTokens = ProductSearchEngine.tokenize(haystack);
+    for (final token in tokens) {
+      final matched = hayTokens.any(
+        (candidate) =>
+            candidate == token ||
+            (token.length >= 2 && candidate.startsWith(token)) ||
+            (token.length >= 4 && candidate.contains(token)),
+      );
+      if (!matched) return false;
+    }
+    return true;
+  }
+
+  Set<String> _locationQueryVocabulary() {
+    final vocab = <String>{};
+    for (final level in StorageLevel.values) {
+      vocab.addAll(ProductSearchEngine.tokenize(level.label));
+    }
+    for (final location in storageLocations) {
+      vocab.addAll(ProductSearchEngine.tokenize(location.name));
+    }
+    return vocab;
+  }
+
+  Set<String> _locationPathTokens(String locationId) {
+    final tokens = <String>{};
+    for (final location in locationPath(locationId)) {
+      tokens.addAll(ProductSearchEngine.tokenize(location.name));
+      tokens.addAll(ProductSearchEngine.tokenize(location.levelType.label));
+    }
+    return tokens;
+  }
+
+  bool _pathMatchesLocationTokens(Set<String> pathTokens, List<String> tokens) {
+    for (final token in tokens) {
+      final matched = pathTokens.any(
+        (candidate) =>
+            candidate == token ||
+            (token.length >= 2 && candidate.startsWith(token)),
+      );
+      if (!matched) return false;
+    }
+    return true;
+  }
+
+  bool _itemMatchesLocationTokens(String itemCd, List<String> tokens) {
+    if (tokens.isEmpty) return true;
+    final entries = _allocationsByItem[_itemKey(itemCd)] ?? const [];
+    for (final entry in entries) {
+      if (entry.quantity <= 0) continue;
+      if (locationById(entry.locationId) == null) continue;
+      if (_pathMatchesLocationTokens(
+        _locationPathTokens(entry.locationId),
+        tokens,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<List<ProductMatch>> _directSearch(
+    String query, {
+    required int limit,
+  }) async {
+    final repo = _productRepository;
+    if (_productsReady && repo != null) {
+      try {
+        return await repo.search(query, limit: limit);
+      } catch (error) {
+        debugPrint('Product search fell back to in-memory scan: $error');
+      }
+    }
+    return ProductSearchEngine.rank(items, query, limit: limit);
+  }
+
+  // ---------------------------------------------------------------------------
   // Items
   // ---------------------------------------------------------------------------
 
@@ -843,6 +1478,21 @@ class AppStore extends ChangeNotifier {
     updated.bcd = updated.bcd.trim();
     updated.aliases = _cleanAliases(updated.itemNm, updated.aliases);
     items[index] = updated;
+    final oldKey = _itemKey(previousCode);
+    final newKey = _itemKey(updated.itemCd);
+    final images = _imagesByItem.remove(oldKey);
+    if (images != null) {
+      _imagesByItem[newKey] = [
+        for (final image in images) image.copyWith(itemCd: updated.itemCd),
+      ];
+    }
+    final allocations = _allocationsByItem.remove(oldKey);
+    if (allocations != null) {
+      _allocationsByItem[newKey] = [
+        for (final allocation in allocations)
+          allocation.copyWith(itemCd: updated.itemCd),
+      ];
+    }
     _persistUpsert(updated, previousItemCd: previousCode);
     notifyListeners();
     return null;
@@ -852,22 +1502,101 @@ class AppStore extends ChangeNotifier {
     items.removeWhere(
       (i) => i.itemCd.toLowerCase() == itemCd.toLowerCase(),
     );
+    final key = _itemKey(itemCd);
+    _imagesByItem.remove(key);
+    _allocationsByItem.remove(key);
     _persistDelete(itemCd);
     notifyListeners();
   }
 
-  Future<List<ProductMatch>> searchProducts(String query, {int limit = 30}) async {
+  Future<List<ProductMatch>> searchProducts(
+    String query, {
+    int limit = 30,
+    String? locationId,
+    String? colorHex,
+  }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
-    final repo = _productRepository;
-    if (_productsReady && repo != null) {
-      try {
-        return await repo.search(trimmed, limit: limit);
-      } catch (error) {
-        debugPrint('Product search fell back to in-memory scan: $error');
+    final tokens = ProductSearchEngine.tokenize(trimmed);
+    if (tokens.isEmpty) return const [];
+    final vocab = _locationQueryVocabulary();
+    final locationTokens = <String>[];
+    final productTokens = <String>[];
+    for (final token in tokens) {
+      if (vocab.contains(token)) {
+        locationTokens.add(token);
+      } else {
+        productTokens.add(token);
       }
     }
-    return ProductSearchEngine.rank(items, trimmed, limit: limit);
+    final locationFilter = locationId?.trim() ?? '';
+    final colorFilter = colorHex?.trim().toUpperCase() ?? '';
+    bool passesFilters(String itemCd) =>
+        itemMatchesLocationFilter(
+          itemCd,
+          locationFilter.isEmpty ? null : locationFilter,
+        ) &&
+        itemMatchesColorFilter(
+          itemCd,
+          colorFilter.isEmpty ? null : colorFilter,
+        );
+
+    if (locationTokens.isNotEmpty && productTokens.isEmpty) {
+      final qNorm = ProductSearchEngine.normalize(trimmed);
+      final results = <ProductMatch>[];
+      for (final item in items) {
+        if (!passesFilters(item.itemCd)) continue;
+        if (!_itemMatchesLocationTokens(item.itemCd, locationTokens)) continue;
+        var exactPath = false;
+        for (final entry in allocationsFor(item.itemCd)) {
+          if (ProductSearchEngine.normalize(
+                locationPathLabel(entry.location.id),
+              ) ==
+              qNorm) {
+            exactPath = true;
+            break;
+          }
+        }
+        results.add(
+          ProductMatch(
+            item: item,
+            score: exactPath ? 1000 : 980,
+            matchedField: 'Location',
+          ),
+        );
+      }
+      results.sort((a, b) {
+        final byScore = b.score.compareTo(a.score);
+        if (byScore != 0) return byScore;
+        return a.item.itemNm.toLowerCase().compareTo(b.item.itemNm.toLowerCase());
+      });
+      return results.length <= limit ? results : results.sublist(0, limit);
+    }
+
+    final hasFilters = locationFilter.isNotEmpty || colorFilter.isNotEmpty;
+    final searchLimit = hasFilters || locationTokens.isNotEmpty ? 1000 : limit;
+    List<ProductMatch> matches;
+    if (locationTokens.isNotEmpty) {
+      matches = await _directSearch(
+        productTokens.join(' '),
+        limit: searchLimit,
+      );
+      matches = matches
+          .where(
+            (match) =>
+                passesFilters(match.item.itemCd) &&
+                _itemMatchesLocationTokens(match.item.itemCd, locationTokens),
+          )
+          .toList();
+    } else {
+      matches = await _directSearch(trimmed, limit: searchLimit);
+      if (hasFilters) {
+        matches = matches
+            .where((match) => passesFilters(match.item.itemCd))
+            .toList();
+      }
+    }
+    return matches.length <= limit ? matches : matches.sublist(0, limit);
   }
 
   Future<ProductMatch?> findProduct(String query) async {

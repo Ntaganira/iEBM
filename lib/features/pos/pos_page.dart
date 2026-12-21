@@ -10,6 +10,8 @@ import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../customers/customer_picker.dart';
+import '../locations/location_common.dart';
+import '../locations/location_picker_dialog.dart';
 
 const _invoiceTypes = ['Standard Invoice'];
 const _currencies = ['RWF'];
@@ -123,6 +125,8 @@ class PosPageState extends State<PosPage> {
   String _currency = 'RWF';
   String _category = 'All';
   String _query = '';
+  String? _locationFilterId;
+  String? _colorFilterHex;
   String _pmtTyCd = '01';
   Timer? _searchDebounce;
   List<Item>? _searchResults;
@@ -148,20 +152,29 @@ class PosPageState extends State<PosPage> {
   }
 
   void _onProductSearchChanged(String value) {
-    _searchDebounce?.cancel();
-    final sequence = ++_searchSequence;
-    final query = value.trim();
     setState(() {
       _query = value;
       _page = 0;
       _searchResults = null;
     });
+    _scheduleProductSearch();
+  }
+
+  void _scheduleProductSearch() {
+    _searchDebounce?.cancel();
+    final sequence = ++_searchSequence;
+    final query = _query.trim();
     if (query.isEmpty) return;
     _searchDebounce = Timer(const Duration(milliseconds: 180), () async {
       if (!mounted || sequence != _searchSequence) return;
       final store = StoreScope.of(context);
       try {
-        final matches = await store.searchProducts(query, limit: 60);
+        final matches = await store.searchProducts(
+          query,
+          limit: 60,
+          locationId: _locationFilterId,
+          colorHex: _colorFilterHex,
+        );
         if (!mounted || sequence != _searchSequence) return;
         setState(() {
           _searchResults = matches.map((match) => match.item).toList();
@@ -174,6 +187,39 @@ class PosPageState extends State<PosPage> {
     });
   }
 
+  void _setLocationFilter(String? locationId) {
+    if (_locationFilterId == locationId) return;
+    setState(() {
+      _locationFilterId = locationId;
+      _page = 0;
+      _searchResults = null;
+    });
+    _scheduleProductSearch();
+  }
+
+  Future<void> _pickLocationFilter() async {
+    final picked = await showDialog<StorageLocation>(
+      context: context,
+      builder: (_) => LocationPickerDialog(
+        selectedId: _locationFilterId,
+        title: 'Filter by Storage Location',
+      ),
+    );
+    if (!mounted || picked == null) return;
+    _setLocationFilter(picked.id);
+  }
+
+  void _setColorFilter(String? hex) {
+    final normalized = hex?.trim().toUpperCase();
+    if (_colorFilterHex == normalized) return;
+    setState(() {
+      _colorFilterHex = normalized;
+      _page = 0;
+      _searchResults = null;
+    });
+    _scheduleProductSearch();
+  }
+
   Customer? _selectedCustomer(AppStore store) {
     for (final customer in store.customers) {
       if (customer.custNo == _custNo) return customer;
@@ -181,7 +227,7 @@ class PosPageState extends State<PosPage> {
     return store.customers.isEmpty ? null : store.customers.first;
   }
 
-  List<Item> _visibleItems(List<Item> items) {
+  List<Item> _visibleItems(AppStore store, List<Item> items) {
     final needle = _query.trim().toLowerCase();
     final byCode = <String, Item>{
       for (final item in items) item.itemCd.toLowerCase(): item,
@@ -197,6 +243,14 @@ class PosPageState extends State<PosPage> {
     return source.where((item) {
       if (!item.useYn) return false;
       if (_category != 'All' && _categoryFor(item.itemNm) != _category) {
+        return false;
+      }
+      if (_locationFilterId != null &&
+          !store.itemMatchesLocationFilter(item.itemCd, _locationFilterId)) {
+        return false;
+      }
+      if (_colorFilterHex != null &&
+          !store.itemMatchesColorFilter(item.itemCd, _colorFilterHex)) {
         return false;
       }
       if (needle.isEmpty || usingSearchResults) return true;
@@ -342,7 +396,7 @@ class PosPageState extends State<PosPage> {
       for (final draft in _drafts)
         (taxType: draft.item.taxTyCd, line: draft.line),
     ]);
-    final products = _buildProductsCard(store.items);
+    final products = _buildProductsCard(store, store.items);
     final cart = _buildCartCard(summary);
 
     return SingleChildScrollView(
@@ -488,8 +542,45 @@ class PosPageState extends State<PosPage> {
     );
   }
 
-  Widget _buildProductsCard(List<Item> items) {
-    final filtered = _visibleItems(items);
+  Widget _buildLocationColorFilters(AppStore store) {
+    final colors = store.availableLocationColors();
+    final locationLabel = _locationFilterId == null
+        ? 'Choose location...'
+        : store.locationPathLabel(_locationFilterId);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _CategoryChip(
+          label: 'All locations',
+          selected: _locationFilterId == null,
+          onTap: () => _setLocationFilter(null),
+        ),
+        _CategoryChip(
+          label: locationLabel,
+          selected: _locationFilterId != null,
+          onTap: () => unawaited(_pickLocationFilter()),
+        ),
+        const SizedBox(width: 2),
+        _CategoryChip(
+          label: 'All colors',
+          selected: _colorFilterHex == null,
+          onTap: () => _setColorFilter(null),
+        ),
+        for (final color in colors)
+          _ColorFilterChip(
+            label: color.name,
+            color: parseLocationColor(color.hex),
+            selected: _colorFilterHex == color.hex.toUpperCase(),
+            onTap: () => _setColorFilter(color.hex),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildProductsCard(AppStore store, List<Item> items) {
+    final filtered = _visibleItems(store, items);
     final pageCount =
         filtered.isEmpty ? 1 : (filtered.length + _pageSize - 1) ~/ _pageSize;
     final page = _page >= pageCount ? pageCount - 1 : _page;
@@ -534,6 +625,8 @@ class PosPageState extends State<PosPage> {
                 ),
             ],
           ),
+          const SizedBox(height: 10),
+          _buildLocationColorFilters(store),
           const SizedBox(height: 14),
           if (pageItems.isEmpty)
             const EmptyState(
@@ -1097,6 +1190,14 @@ class _ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final image = store.primaryImageFor(item.itemCd);
+    final imageBytes = image == null
+        ? null
+        : (image.thumbnailBytes.isNotEmpty
+            ? image.thumbnailBytes
+            : image.imageBytes);
+    final allocations = store.allocationsFor(item.itemCd);
     return Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
@@ -1119,10 +1220,23 @@ class _ProductCard extends StatelessWidget {
                   color: const Color(0xFFF5F7FA),
                   borderRadius: BorderRadius.circular(9),
                 ),
-                child: Text(
-                  _emojiFor(item.itemNm),
-                  style: const TextStyle(fontSize: 40),
-                ),
+                clipBehavior: Clip.antiAlias,
+                child: imageBytes != null && imageBytes.isNotEmpty
+                    ? Image.memory(
+                        imageBytes,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => Center(
+                          child: Text(
+                            _emojiFor(item.itemNm),
+                            style: const TextStyle(fontSize: 40),
+                          ),
+                        ),
+                      )
+                    : Text(
+                        _emojiFor(item.itemNm),
+                        style: const TextStyle(fontSize: 40),
+                      ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -1146,6 +1260,32 @@ class _ProductCard extends StatelessWidget {
                   color: AppColors.navy,
                 ),
               ),
+              if (allocations.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final entry in allocations.take(2))
+                      LocationTag(
+                        label: store.locationPathLabel(entry.location.id),
+                        color: parseLocationColor(
+                          store.effectiveColorHex(entry.location.id),
+                        ),
+                        maxWidth: 130,
+                      ),
+                    if (allocations.length > 2)
+                      Text(
+                        '+${allocations.length - 2} more',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1185,6 +1325,58 @@ class _CategoryChip extends StatelessWidget {
               fontWeight: FontWeight.w600,
               color: selected ? Colors.white : AppColors.text,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorFilterChip extends StatelessWidget {
+  const _ColorFilterChip({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = selected ? Colors.white : AppColors.text;
+    return Material(
+      color: selected ? color : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(999),
+        side: BorderSide(color: selected ? color : AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LocationColorDot(
+                color: color,
+                size: 9,
+                borderColor: selected ? Colors.white : color,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: foreground,
+                ),
+              ),
+            ],
           ),
         ),
       ),

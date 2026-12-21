@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../core/utils/tax_engine.dart';
 
@@ -654,6 +655,223 @@ class ImportItem {
     required this.value,
     required this.status,
   });
+}
+
+enum StorageLevel { store, zone, aisle, block, rack, bin }
+
+extension StorageLevelInfo on StorageLevel {
+  String get code => name;
+
+  String get label => switch (this) {
+        StorageLevel.store => 'Store / Branch',
+        StorageLevel.zone => 'Room / Zone',
+        StorageLevel.aisle => 'Container / Aisle',
+        StorageLevel.block => 'Block / Section',
+        StorageLevel.rack => 'Rack / Shelf',
+        StorageLevel.bin => 'Row / Bin',
+      };
+
+  bool get canContainChildren => this != StorageLevel.bin;
+
+  static StorageLevel parse(String? raw, {StorageLevel fallback = StorageLevel.zone}) {
+    final needle = (raw ?? '').trim().toLowerCase();
+    for (final level in StorageLevel.values) {
+      if (level.name == needle) return level;
+    }
+    return fallback;
+  }
+}
+
+class StorageLocation {
+  const StorageLocation({
+    required this.id,
+    this.parentId,
+    required this.name,
+    required this.levelType,
+    this.colorHex = '',
+    this.colorName = '',
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String? parentId;
+  final String name;
+  final StorageLevel levelType;
+  final String colorHex;
+  final String colorName;
+  final int sortOrder;
+
+  StorageLocation copyWith({
+    String? id,
+    String? parentId,
+    bool clearParent = false,
+    String? name,
+    StorageLevel? levelType,
+    String? colorHex,
+    String? colorName,
+    int? sortOrder,
+  }) {
+    return StorageLocation(
+      id: id ?? this.id,
+      parentId: clearParent ? null : (parentId ?? this.parentId),
+      name: name ?? this.name,
+      levelType: levelType ?? this.levelType,
+      colorHex: colorHex ?? this.colorHex,
+      colorName: colorName ?? this.colorName,
+      sortOrder: sortOrder ?? this.sortOrder,
+    );
+  }
+
+  factory StorageLocation.fromJson(Map<String, dynamic> json) => StorageLocation(
+        id: _str(json['id']),
+        parentId: _str(json['parentId']).trim().isEmpty
+            ? null
+            : _str(json['parentId']).trim(),
+        name: _str(json['name']),
+        levelType: StorageLevelInfo.parse(_str(json['levelType'])),
+        colorHex: _str(json['colorHex']).trim(),
+        colorName: _str(json['colorName']).trim(),
+        sortOrder: _asInt(json['sortOrder']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'parentId': parentId,
+        'name': name,
+        'levelType': levelType.name,
+        'colorHex': colorHex,
+        'colorName': colorName,
+        'sortOrder': sortOrder,
+      };
+}
+
+class ProductImage {
+  const ProductImage({
+    required this.id,
+    required this.itemCd,
+    required this.fileName,
+    required this.mimeType,
+    required this.thumbnailBytes,
+    required this.imageBytes,
+    this.width = 0,
+    this.height = 0,
+    this.isPrimary = false,
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String itemCd;
+  final String fileName;
+  final String mimeType;
+  final Uint8List thumbnailBytes;
+  final Uint8List imageBytes;
+  final int width;
+  final int height;
+  final bool isPrimary;
+  final int sortOrder;
+
+  ProductImage copyWith({
+    String? id,
+    String? itemCd,
+    String? fileName,
+    String? mimeType,
+    Uint8List? thumbnailBytes,
+    Uint8List? imageBytes,
+    int? width,
+    int? height,
+    bool? isPrimary,
+    int? sortOrder,
+  }) {
+    return ProductImage(
+      id: id ?? this.id,
+      itemCd: itemCd ?? this.itemCd,
+      fileName: fileName ?? this.fileName,
+      mimeType: mimeType ?? this.mimeType,
+      thumbnailBytes: thumbnailBytes ?? this.thumbnailBytes,
+      imageBytes: imageBytes ?? this.imageBytes,
+      width: width ?? this.width,
+      height: height ?? this.height,
+      isPrimary: isPrimary ?? this.isPrimary,
+      sortOrder: sortOrder ?? this.sortOrder,
+    );
+  }
+
+  factory ProductImage.fromJson(Map<String, dynamic> json) => ProductImage(
+        id: _str(json['id']),
+        itemCd: _str(json['itemCd']),
+        fileName: _str(json['fileName']),
+        mimeType: _str(json['mimeType'], 'image/png'),
+        thumbnailBytes: _bytesFromJson(json['thumbnailBytes']),
+        imageBytes: _bytesFromJson(json['imageBytes']),
+        width: _asInt(json['width']),
+        height: _asInt(json['height']),
+        isPrimary: _asBool(json['isPrimary']),
+        sortOrder: _asInt(json['sortOrder']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'itemCd': itemCd,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'thumbnailBytes': base64Encode(thumbnailBytes),
+        'imageBytes': base64Encode(imageBytes),
+        'width': width,
+        'height': height,
+        'isPrimary': isPrimary,
+        'sortOrder': sortOrder,
+      };
+}
+
+class ProductLocation {
+  const ProductLocation({
+    required this.itemCd,
+    required this.locationId,
+    required this.quantity,
+  });
+
+  final String itemCd;
+  final String locationId;
+  final double quantity;
+
+  ProductLocation copyWith({
+    String? itemCd,
+    String? locationId,
+    double? quantity,
+  }) {
+    return ProductLocation(
+      itemCd: itemCd ?? this.itemCd,
+      locationId: locationId ?? this.locationId,
+      quantity: quantity ?? this.quantity,
+    );
+  }
+
+  factory ProductLocation.fromJson(Map<String, dynamic> json) => ProductLocation(
+        itemCd: _str(json['itemCd']),
+        locationId: _str(json['locationId']),
+        quantity: _asDouble(json['quantity']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'itemCd': itemCd,
+        'locationId': locationId,
+        'quantity': quantity,
+      };
+}
+
+Uint8List _bytesFromJson(dynamic value) {
+  if (value is Uint8List) return value;
+  if (value is List<int>) return Uint8List.fromList(value);
+  if (value is List) {
+    return Uint8List.fromList(value.whereType<num>().map((e) => e.toInt()).toList());
+  }
+  final raw = value?.toString().trim() ?? '';
+  if (raw.isEmpty) return Uint8List(0);
+  try {
+    return base64Decode(raw);
+  } catch (_) {
+    return Uint8List(0);
+  }
 }
 
 class CodeEntry {

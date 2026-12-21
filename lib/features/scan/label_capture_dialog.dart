@@ -12,6 +12,16 @@ import '../../services/label_parser.dart';
 import '../../services/ocr_service.dart';
 import '../../shared/widgets/ui.dart';
 
+/// Result returned by [LabelCaptureDialog]: the parsed label fields plus the
+/// captured/uploaded photo when one is available, so the product form can
+/// reuse it as a product image.
+class LabelCaptureResult {
+  const LabelCaptureResult({required this.label, this.imageBytes});
+
+  final ParsedLabel label;
+  final Uint8List? imageBytes;
+}
+
 /// Captures a product label with the camera or an uploaded image and returns
 /// the parsed barcode and printed text. Everything runs on-device and offline.
 class LabelCaptureDialog extends StatefulWidget {
@@ -37,6 +47,7 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
   bool _busy = false;
   int _operationId = 0;
   Uint8List? _latestCameraImage;
+  Uint8List? _capturedImageBytes;
 
   @override
   void dispose() {
@@ -124,6 +135,8 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
     Uint8List? bytes;
     if (isOcrSupported) {
       bytes = await _grabCameraFrame();
+    } else {
+      bytes = _latestCameraImage;
     }
     if (!mounted || operation != _operationId) return;
 
@@ -142,6 +155,7 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
         _status = null;
         _rawText = '';
         _error = null;
+        _capturedImageBytes = bytes;
         _result = ParsedLabel(barcode: detected);
       });
       return;
@@ -183,6 +197,7 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
       _status = null;
       _rawText = text ?? '';
       _error = null;
+      _capturedImageBytes = bytes;
       _result = parsed;
     });
   }
@@ -303,6 +318,7 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
       _status = null;
       _rawText = ocrText ?? '';
       _error = null;
+      _capturedImageBytes = Uint8List.fromList(bytes);
       _result = parsed;
     });
   }
@@ -316,6 +332,7 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
       _error = null;
       _status = null;
       _busy = false;
+      _capturedImageBytes = null;
     });
   }
 
@@ -793,7 +810,12 @@ class _LabelCaptureDialogState extends State<LabelCaptureDialog> {
           runSpacing: 10,
           children: [
             FilledButton.icon(
-              onPressed: () => Navigator.of(context).pop(label),
+              onPressed: () => Navigator.of(context).pop(
+                LabelCaptureResult(
+                  label: label,
+                  imageBytes: _capturedImageBytes,
+                ),
+              ),
               icon: const Icon(Icons.check_rounded, size: 18),
               label: const Text('Use These Details'),
             ),

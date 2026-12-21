@@ -16,6 +16,7 @@ import '../../services/label_parser.dart';
 import '../../services/ocr_service.dart';
 import '../../shared/widgets/ui.dart';
 import '../items/item_dialog.dart';
+import '../locations/location_common.dart';
 
 enum ScanTarget { pos, inventory }
 
@@ -59,6 +60,43 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
   bool _registrationOpen = false;
   int _operationId = 0;
   Uint8List? _latestCameraImage;
+  Uint8List? _draftImageBytes;
+  String? _draftImageName;
+
+  void _resetDraftImage() {
+    _draftImageBytes = null;
+    _draftImageName = null;
+  }
+
+  String? _capturedImageName(Uint8List? bytes) {
+    if (bytes == null || bytes.isEmpty) return null;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'label-$stamp.png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'label-$stamp.jpg';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'label-$stamp.webp';
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -124,6 +162,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _results = null;
       _resultsQuery = '';
       _error = null;
+      _resetDraftImage();
     });
     unawaited(
       _runQueries(
@@ -148,6 +187,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _ocrText = '';
       _reviewNotice = null;
       _error = null;
+      _resetDraftImage();
     });
     await _runQueries(
       [query],
@@ -277,12 +317,15 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
     if (image != null && image.isNotEmpty) _latestCameraImage = image;
     final code = _barcodeValue(capture);
     if (code == null) return;
+    final imageName = _capturedImageName(image);
     _manualController.text = code;
     setState(() {
       _error = null;
       _reviewLabel = null;
       _ocrText = '';
       _reviewNotice = null;
+      _draftImageBytes = imageName == null ? null : image;
+      _draftImageName = imageName;
     });
     unawaited(
       _runQueries(
@@ -370,6 +413,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _statusMessage = 'Capturing the label...';
       _error = null;
       _results = null;
+      _resetDraftImage();
     });
     final bytes = await _grabCameraFrame();
     if (!mounted || operation != _operationId) return;
@@ -386,7 +430,12 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
     try {
       final text = await _ocr.recognizeText(bytes);
       if (!mounted || operation != _operationId) return;
-      _showOcrReview(text);
+      final imageName = _capturedImageName(bytes);
+      _showOcrReview(
+        text,
+        imageBytes: imageName == null ? null : bytes,
+        imageName: imageName,
+      );
     } catch (error) {
       if (!mounted || operation != _operationId) return;
       setState(() {
@@ -429,6 +478,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _reviewLabel = null;
       _ocrText = '';
       _reviewNotice = null;
+      _resetDraftImage();
     });
     Uint8List bytes;
     try {
@@ -491,6 +541,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
     }
     if (!mounted || operation != _operationId) return;
 
+    final imageName = _capturedImageName(bytes);
     if (code != null) {
       ParsedLabel pending = ocrText == null
           ? const ParsedLabel()
@@ -505,6 +556,8 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
         _reviewLabel = null;
         _reviewNotice = null;
         _pendingDraft = pending;
+        _draftImageBytes = imageName == null ? null : bytes;
+        _draftImageName = imageName;
       });
       await _runQueries(
         [code],
@@ -516,7 +569,12 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
     }
 
     if (ocrText != null && ocrText.trim().isNotEmpty) {
-      _showOcrReview(ocrText, fromUpload: true);
+      _showOcrReview(
+        ocrText,
+        fromUpload: true,
+        imageBytes: imageName == null ? null : bytes,
+        imageName: imageName,
+      );
       return;
     }
 
@@ -549,7 +607,12 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
     );
   }
 
-  void _showOcrReview(String rawText, {bool fromUpload = false}) {
+  void _showOcrReview(
+    String rawText, {
+    bool fromUpload = false,
+    Uint8List? imageBytes,
+    String? imageName,
+  }) {
     final parsed = LabelParser.parse(rawText);
     setState(() {
       _searching = false;
@@ -561,6 +624,8 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _ocrText = rawText;
       _reviewLabel = parsed;
       _pendingDraft = parsed;
+      _draftImageBytes = imageBytes;
+      _draftImageName = imageName;
       _reviewNotice = parsed.isEmpty
           ? 'Text was detected, but no product fields were recognized automatically. Check the extracted text, fill in the fields, then search or register the product.'
           : null;
@@ -634,6 +699,8 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
         dialogTitle: 'Register New Product',
         dialogSubtitle:
             'Complete the item details from the scanned code or label. The item is saved to the local catalog and applied immediately.',
+        initialImageBytes: _draftImageBytes,
+        initialImageName: _draftImageName,
       ),
     );
     if (mounted) _registrationOpen = false;
@@ -646,7 +713,10 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _results = null;
       _resultsQuery = '';
       _error = null;
-      if (_reviewLabel == null) _pendingDraft = null;
+      if (_reviewLabel == null) {
+        _pendingDraft = null;
+        _resetDraftImage();
+      }
     });
   }
 
@@ -659,6 +729,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
       _error = null;
       _results = null;
       _resultsQuery = '';
+      _resetDraftImage();
     });
   }
 
@@ -713,6 +784,7 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
                     rawText: _ocrText,
                     notice: _reviewNotice,
                     error: _error,
+                    imageBytes: _draftImageBytes,
                     onSearch: _searchReviewed,
                     onRegister: _registerReviewed,
                     onBack: _closeReview,
@@ -1197,6 +1269,14 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
 
   Widget _resultTile(ProductMatch match, String actionLabel, IconData actionIcon) {
     final item = match.item;
+    final store = StoreScope.of(context);
+    final image = store.primaryImageFor(item.itemCd);
+    final imageBytes = image == null
+        ? null
+        : (image.thumbnailBytes.isNotEmpty
+            ? image.thumbnailBytes
+            : image.imageBytes);
+    final allocations = store.allocationsFor(item.itemCd);
     final meta = <String>['Code ${item.itemCd}'];
     if (item.bcd.isNotEmpty) meta.add('Barcode ${item.bcd}');
     if (item.partNo.isNotEmpty) meta.add('Part ${item.partNo}');
@@ -1216,18 +1296,31 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 50,
+                height: 50,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: const Color(0xFFF5F7FA),
                   borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
                 ),
-                child: const Icon(
-                  Icons.inventory_2_outlined,
-                  size: 21,
-                  color: AppColors.navy,
-                ),
+                clipBehavior: Clip.antiAlias,
+                child: imageBytes != null && imageBytes.isNotEmpty
+                    ? Image.memory(
+                        imageBytes,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.inventory_2_outlined,
+                          size: 21,
+                          color: AppColors.navy,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.inventory_2_outlined,
+                        size: 21,
+                        color: AppColors.navy,
+                      ),
               ),
               const SizedBox(width: 11),
               Expanded(
@@ -1289,6 +1382,23 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
                             label: 'Out of stock',
                             tone: PillTone.danger,
                             dense: true,
+                          ),
+                        for (final entry in allocations.take(2))
+                          LocationTag(
+                            label: store.locationPathLabel(entry.location.id),
+                            color: parseLocationColor(
+                              store.effectiveColorHex(entry.location.id),
+                            ),
+                            maxWidth: 150,
+                          ),
+                        if (allocations.length > 2)
+                          Text(
+                            '+${allocations.length - 2} more',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
                           ),
                       ],
                     ),
@@ -1437,12 +1547,14 @@ class LabelReviewView extends StatefulWidget {
     required this.onBack,
     this.notice,
     this.error,
+    this.imageBytes,
   });
 
   final ParsedLabel label;
   final String rawText;
   final String? notice;
   final String? error;
+  final Uint8List? imageBytes;
   final ValueChanged<ParsedLabel> onSearch;
   final ValueChanged<ParsedLabel> onRegister;
   final VoidCallback onBack;
@@ -1553,6 +1665,64 @@ class _LabelReviewViewState extends State<LabelReviewView> {
           if (widget.error != null) ...[
             const SizedBox(height: 10),
             InlineMessage(message: widget.error!),
+          ],
+          if (widget.imageBytes != null && widget.imageBytes!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceTint,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      widget.imageBytes!,
+                      width: 64,
+                      height: 64,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        width: 64,
+                        height: 64,
+                        color: const Color(0xFFF5F7FA),
+                        child: const Icon(
+                          Icons.image_outlined,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Captured label image',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'This photo will be attached to the product gallery when you register the item.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.muted,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
           const SizedBox(height: 14),
           FormRow(

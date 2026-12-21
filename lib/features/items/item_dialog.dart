@@ -1,12 +1,22 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/app_store.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
+import '../../services/image_optimizer.dart';
 import '../../services/label_parser.dart';
 import '../../shared/widgets/ui.dart';
+import '../locations/location_common.dart';
+import '../locations/location_picker_dialog.dart';
 import '../scan/label_capture_dialog.dart';
+import 'product_image_editor.dart';
 
 const _qtyUnits = ['U', 'KGM', 'LTR', 'MTR', 'PCS', 'BX'];
 const _pkgUnits = ['PK', 'NT', 'BX', 'CTN', 'BG'];
@@ -61,12 +71,16 @@ class ItemDialog extends StatefulWidget {
     this.draft,
     this.dialogTitle,
     this.dialogSubtitle,
+    this.initialImageBytes,
+    this.initialImageName,
   });
 
   final Item? item;
   final Item? draft;
   final String? dialogTitle;
   final String? dialogSubtitle;
+  final Uint8List? initialImageBytes;
+  final String? initialImageName;
 
   @override
   State<ItemDialog> createState() => _ItemDialogState();
@@ -86,6 +100,11 @@ class _ItemDialogState extends State<ItemDialog> {
   late final TextEditingController _rrp;
   late final TextEditingController _stock;
   final List<TextEditingController> _aliases = [];
+  final ImagePicker _imagePicker = ImagePicker();
+  List<ProductImage> _images = [];
+  List<_AllocationEntry> _allocations = [];
+  bool _saveLabelPhoto = true;
+  bool _photoBusy = false;
 
   late String _taxTyCd;
   late String _qtyUnitCd;
@@ -95,6 +114,7 @@ class _ItemDialogState extends State<ItemDialog> {
   final Set<String> _autofilled = {};
   bool _initialized = false;
   bool _applyingLabel = false;
+  bool _initialImageScheduled = false;
 
   String? _error;
   String? _nameError;
@@ -102,6 +122,8 @@ class _ItemDialogState extends State<ItemDialog> {
   String? _priceError;
   String? _rrpError;
   String? _stockError;
+  String? _photoError;
+  String? _allocationError;
 
   bool get _isEditing => widget.item != null;
 
@@ -143,7 +165,7 @@ class _ItemDialogState extends State<ItemDialog> {
     if (_initialized) return;
     _initialized = true;
     final store = StoreScope.of(context);
-    if (!_isEditing) {
+    if (!_isEditing && _code.text.trim().isEmpty) {
       _code.text = store.nextItemCode();
     }
     final source = widget.item ?? widget.draft;
@@ -156,6 +178,29 @@ class _ItemDialogState extends State<ItemDialog> {
       } else {
         _class.text = classCode;
       }
+    }
+    final editingItem = widget.item;
+    if (editingItem != null) {
+      _images = List<ProductImage>.of(store.imagesFor(editingItem.itemCd));
+      _allocations = [
+        for (final entry in store.allocationsFor(editingItem.itemCd))
+          _AllocationEntry(
+            locationId: entry.location.id,
+            initialQuantity: _numberText(entry.quantity),
+            onChanged: _onAllocationChanged,
+          ),
+      ];
+    }
+    final initialBytes = widget.initialImageBytes;
+    if (!_initialImageScheduled &&
+        initialBytes != null &&
+        initialBytes.isNotEmpty) {
+      _initialImageScheduled = true;
+      final name = widget.initialImageName?.trim() ?? '';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_importLabelPhoto(initialBytes, fileName: name));
+      });
     }
   }
 
@@ -178,7 +223,18 @@ class _ItemDialogState extends State<ItemDialog> {
         ..removeListener(_onAliasChanged)
         ..dispose();
     }
+    for (final allocation in _allocations) {
+      allocation.dispose();
+    }
     super.dispose();
+  }
+
+  void _onAllocationChanged() {
+    if (!mounted) return;
+    setState(() {
+      _allocationError = null;
+      _error = null;
+    });
   }
 
   TextEditingController _createAliasController(String value) {
@@ -252,7 +308,6 @@ class _ItemDialogState extends State<ItemDialog> {
   }
 
   void _onStockChanged() {
-    if (_stockError == null && _error == null) return;
     setState(() {
       _stockError = null;
       _error = null;
@@ -406,12 +461,340 @@ class _ItemDialogState extends State<ItemDialog> {
   }
 
   Future<void> _captureLabel() async {
-    final label = await showDialog<ParsedLabel>(
+    final result = await showDialog<LabelCaptureResult>(
       context: context,
       builder: (_) => const LabelCaptureDialog(),
     );
-    if (!mounted || label == null || label.isEmpty) return;
-    _applyLabel(label);
+    if (!mounted || result == null) return;
+    if (result.label.isNotEmpty) _applyLabel(result.label);
+    final bytes = result.imageBytes;
+    if (_saveLabelPhoto && bytes != null && bytes.isNotEmpty) {
+      await _importLabelPhoto(bytes);
+    }
+  }
+
+  Future<void> _importLabelPhoto(
+    Uint8List bytes, {
+    String fileName = '',
+  }) async {
+    setState(() {
+      _photoBusy = true;
+      _photoError = null;
+    });
+    final error = await _optimizeAndAppend(
+      bytes: bytes,
+      fileName: fileName.trim().isEmpty ? _labelPhotoName(bytes) : fileName,
+    );
+    if (!mounted) return;
+    setState(() {
+      _photoBusy = false;
+      _photoError = error;
+      if (error == null) _error = null;
+    });
+  }
+
+  String _labelPhotoName(Uint8List bytes) {
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'label-photo.png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'label-photo.jpg';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'label-photo.webp';
+    }
+    return 'label-photo.png';
+  }
+
+  Future<String?> _optimizeAndAppend({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final validation = ImageOptimizer.validate(fileName, bytes);
+    if (validation != null) return validation;
+    try {
+      final optimized = await ImageOptimizer.process(bytes, fileName: fileName);
+      if (!mounted) return null;
+      setState(() {
+        _appendImages([
+          _newProductImage(optimized, fileName),
+        ]);
+      });
+      return null;
+    } on ImageOptimizerException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'The selected image could not be read. Choose a JPG, PNG or WebP photo.';
+    }
+  }
+
+  ProductImage _newProductImage(
+    OptimizedProductImage optimized,
+    String fileName,
+  ) {
+    final cleaned = fileName.trim().isEmpty ? 'product-photo.png' : fileName.trim();
+    return ProductImage(
+      id: const Uuid().v4(),
+      itemCd: _code.text.trim(),
+      fileName: cleaned,
+      mimeType: optimized.mimeType,
+      thumbnailBytes: optimized.thumbnailBytes,
+      imageBytes: optimized.imageBytes,
+      width: optimized.width,
+      height: optimized.height,
+      isPrimary: false,
+      sortOrder: 0,
+    );
+  }
+
+  void _appendImages(Iterable<ProductImage> additions) {
+    final list = additions.toList();
+    if (list.isEmpty) return;
+    var needsPrimary = !_images.any((image) => image.isPrimary);
+    for (final image in list) {
+      _images.add(image.copyWith(isPrimary: needsPrimary));
+      needsPrimary = false;
+    }
+    _photoError = null;
+  }
+
+  Future<void> _pickUploadImages() async {
+    if (_photoBusy) return;
+    setState(() {
+      _photoBusy = true;
+      _photoError = null;
+    });
+    List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        dialogTitle: 'Choose product photos',
+        type: FileType.custom,
+        allowedExtensions: ImageOptimizer.supportedExtensions,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _photoBusy = false;
+        _photoError = 'The image picker could not be opened: $error';
+      });
+      return;
+    }
+    if (!mounted) return;
+    if (files.isEmpty) {
+      setState(() => _photoBusy = false);
+      return;
+    }
+    final errors = <String>[];
+    for (final file in files) {
+      Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } catch (_) {
+        errors.add('${file.name}: The selected image could not be read.');
+        continue;
+      }
+      if (!mounted) return;
+      final error = await _optimizeAndAppend(
+        bytes: bytes,
+        fileName: file.name,
+      );
+      if (error != null) errors.add('${file.name}: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _photoBusy = false;
+      _photoError = errors.isEmpty ? null : errors.join('\n');
+      if (errors.isEmpty) _error = null;
+    });
+  }
+
+  Future<void> _takePhoto() async {
+    if (_photoBusy) return;
+    setState(() {
+      _photoBusy = true;
+      _photoError = null;
+    });
+    XFile? picked;
+    try {
+      picked = await _imagePicker.pickImage(source: ImageSource.camera);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _photoBusy = false;
+        _photoError =
+            'Camera capture is not available on this device. Upload a photo or use Scan Label / Capture Image.';
+      });
+      return;
+    }
+    if (!mounted) return;
+    if (picked == null) {
+      setState(() => _photoBusy = false);
+      return;
+    }
+    Uint8List bytes;
+    try {
+      bytes = await picked.readAsBytes();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _photoBusy = false;
+        _photoError = 'The captured photo could not be read. Try again.';
+      });
+      return;
+    }
+    if (!mounted) return;
+    final name = picked.name.trim().isEmpty ? 'product-photo.jpg' : picked.name;
+    final error = await _optimizeAndAppend(bytes: bytes, fileName: name);
+    if (!mounted) return;
+    setState(() {
+      _photoBusy = false;
+      _photoError = error;
+      if (error == null) _error = null;
+    });
+  }
+
+  String _editorFileName(ProductImage image) {
+    final name = image.fileName.trim();
+    if (name.isEmpty) return 'product-photo.png';
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+    if (ImageOptimizer.supportedExtensions.contains(ext)) return name;
+    return '$name.png';
+  }
+
+  Future<void> _editImage(int index) async {
+    if (index < 0 || index >= _images.length || _photoBusy) return;
+    final image = _images[index];
+    final result = await showDialog<OptimizedProductImage>(
+      context: context,
+      builder: (_) => ProductImageEditorDialog(
+        sourceBytes: image.imageBytes,
+        fileName: _editorFileName(image),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _images[index] = image.copyWith(
+        thumbnailBytes: result.thumbnailBytes,
+        imageBytes: result.imageBytes,
+        width: result.width,
+        height: result.height,
+        mimeType: result.mimeType,
+      );
+      _photoError = null;
+      _error = null;
+    });
+  }
+
+  Future<void> _removeImage(int index) async {
+    if (index < 0 || index >= _images.length || _photoBusy) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Remove product photo?',
+      message: 'This photo will be removed from the item when you save.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    );
+    if (!mounted || !ok || index >= _images.length) return;
+    setState(() {
+      final removed = _images.removeAt(index);
+      if (removed.isPrimary && _images.isNotEmpty) {
+        _images[0] = _images[0].copyWith(isPrimary: true);
+      }
+      _photoError = null;
+      _error = null;
+    });
+  }
+
+  void _moveImage(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _images.length) return;
+    setState(() {
+      final image = _images.removeAt(index);
+      _images.insert(target, image);
+    });
+  }
+
+  void _setPrimaryImage(int index) {
+    if (index < 0 || index >= _images.length) return;
+    setState(() {
+      for (var i = 0; i < _images.length; i++) {
+        _images[i] = _images[i].copyWith(isPrimary: i == index);
+      }
+    });
+  }
+
+  double _stockValue() {
+    final raw = _stock.text.trim();
+    if (raw.isEmpty) return 0;
+    final value = _parse(raw);
+    return value == null || value < 0 ? 0 : value;
+  }
+
+  double _allocationValue(_AllocationEntry entry) {
+    final raw = entry.quantity.text.trim();
+    if (raw.isEmpty) return 0;
+    final value = _parse(raw);
+    return value == null || value < 0 ? 0 : value;
+  }
+
+  double _allocatedTotal() {
+    return _allocations.fold<double>(
+      0,
+      (sum, entry) => sum + _allocationValue(entry),
+    );
+  }
+
+  Future<void> _assignLocation() async {
+    final picked = await showDialog<StorageLocation>(
+      context: context,
+      builder: (_) => const LocationPickerDialog(),
+    );
+    if (!mounted || picked == null) return;
+    if (_allocations.any((entry) => entry.locationId == picked.id)) {
+      setState(() {
+        _allocationError =
+            '${picked.name} is already assigned. Change its quantity instead.';
+      });
+      return;
+    }
+    final remaining = _stockValue() - _allocatedTotal();
+    setState(() {
+      _allocations.add(
+        _AllocationEntry(
+          locationId: picked.id,
+          initialQuantity: _numberText(remaining > 0 ? remaining : 0),
+          onChanged: _onAllocationChanged,
+        ),
+      );
+      _allocationError = null;
+      _error = null;
+    });
+  }
+
+  void _removeAllocation(int index) {
+    if (index < 0 || index >= _allocations.length) return;
+    final entry = _allocations.removeAt(index);
+    entry.dispose();
+    setState(() {
+      _allocationError = null;
+      _error = null;
+    });
   }
 
   void _applyLabel(ParsedLabel label) {
@@ -480,6 +863,12 @@ class _ItemDialogState extends State<ItemDialog> {
   }
 
   void _save() {
+    if (_photoBusy) {
+      setState(() {
+        _photoError = 'Wait for the photos to finish processing before saving.';
+      });
+      return;
+    }
     final store = StoreScope.of(context);
     final name = _name.text.trim();
     final classification = _selectedClass;
@@ -503,11 +892,41 @@ class _ItemDialogState extends State<ItemDialog> {
     final stockError =
         stock == null || stock < 0 ? 'Enter a valid stock quantity.' : null;
     final codeError = code.isEmpty ? 'Item code is required.' : null;
+
+    String? allocationError;
+    final allocations = <ProductLocation>[];
+    for (final entry in _allocations) {
+      final raw = entry.quantity.text.trim();
+      final quantity = raw.isEmpty ? 0.0 : _parse(raw);
+      if (quantity == null || quantity < 0) {
+        allocationError = 'Enter a valid location quantity (0 or more).';
+        break;
+      }
+      if (quantity == 0) continue;
+      if (store.locationById(entry.locationId) == null) {
+        allocationError = 'Select a valid storage location.';
+        break;
+      }
+      allocations.add(
+        ProductLocation(
+          itemCd: code,
+          locationId: entry.locationId,
+          quantity: quantity,
+        ),
+      );
+    }
+    final allocatedTotal =
+        allocations.fold<double>(0, (sum, entry) => sum + entry.quantity);
+    final stockValue = stock == null || stock < 0 ? 0.0 : stock;
+    final effectiveStock =
+        allocatedTotal > stockValue ? allocatedTotal : stockValue;
+
     final firstError = nameError ??
         classError ??
         priceError ??
         rrpError ??
         stockError ??
+        allocationError ??
         codeError;
     if (firstError != null) {
       setState(() {
@@ -516,6 +935,7 @@ class _ItemDialogState extends State<ItemDialog> {
         _priceError = priceError;
         _rrpError = rrpError;
         _stockError = stockError;
+        _allocationError = allocationError;
         _error = firstError;
       });
       return;
@@ -542,7 +962,7 @@ class _ItemDialogState extends State<ItemDialog> {
           .toList(),
       dftPrc: prc!,
       rrp: rrp!,
-      stock: stock!,
+      stock: effectiveStock,
       useYn: _useYn,
     );
     final error = existing == null
@@ -550,6 +970,15 @@ class _ItemDialogState extends State<ItemDialog> {
         : store.updateItem(existing.itemCd, item);
     if (error != null) {
       setState(() => _error = error);
+      return;
+    }
+    final detailError = store.saveProductDetails(
+      code,
+      images: _images,
+      allocations: allocations,
+    );
+    if (detailError != null) {
+      setState(() => _error = detailError);
       return;
     }
     Navigator.of(context).pop(item);
@@ -615,10 +1044,417 @@ class _ItemDialogState extends State<ItemDialog> {
             ],
           ),
           const SizedBox(height: 12),
-          FilledButton.tonalIcon(
-            onPressed: _captureLabel,
-            icon: const Icon(Icons.photo_camera_outlined, size: 18),
-            label: const Text('Scan Label / Capture Image'),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _photoBusy ? null : _captureLabel,
+                icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                label: const Text('Scan Label / Capture Image'),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: _saveLabelPhoto,
+                    onChanged: (value) => setState(
+                      () => _saveLabelPhoto = value ?? true,
+                    ),
+                    activeColor: AppColors.navy,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  const SizedBox(width: 2),
+                  const Flexible(
+                    child: Text(
+                      'Also save scanned label as product photo',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.text,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _photoGallery() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_images.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceTint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Row(
+              children: [
+                Icon(
+                  Icons.add_photo_alternate_outlined,
+                  size: 22,
+                  color: AppColors.muted,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'No product photos yet. Add photos from your device or take one with the camera.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.muted,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          SizedBox(
+            height: 166,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _images.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) => _photoTile(index),
+            ),
+          ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: _photoBusy ? null : _pickUploadImages,
+              icon: const Icon(Icons.upload_file_rounded, size: 18),
+              label: Text(_photoBusy ? 'Processing...' : 'Upload Photos'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _photoBusy ? null : _takePhoto,
+              icon: const Icon(Icons.photo_camera_outlined, size: 18),
+              label: const Text('Take Photo'),
+            ),
+            if (_photoBusy)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.navy,
+                ),
+              ),
+          ],
+        ),
+        if (_photoError != null) _FieldError(_photoError!),
+        const SizedBox(height: 5),
+        const Text(
+          'JPG, PNG or WebP, up to 5 MB each. Photos are stored offline at 800px with a 200px thumbnail.',
+          style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.35),
+        ),
+      ],
+    );
+  }
+
+  Widget _photoTile(int index) {
+    final image = _images[index];
+    final bytes = image.thumbnailBytes.isNotEmpty
+        ? image.thumbnailBytes
+        : image.imageBytes;
+    return Container(
+      width: 150,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: image.isPrimary ? AppColors.gold : AppColors.border,
+          width: image.isPrimary ? 1.6 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Stack(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                height: 108,
+                child: bytes.isEmpty
+                    ? const ColoredBox(
+                        color: Color(0xFFEEF2F8),
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: AppColors.muted,
+                        ),
+                      )
+                    : Image.memory(
+                        bytes,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => const ColoredBox(
+                          color: Color(0xFFEEF2F8),
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
+              ),
+              if (image.isPrimary)
+                Positioned(
+                  left: 6,
+                  top: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.navy,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'Primary',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _photoAction(
+                  icon: Icons.chevron_left_rounded,
+                  tooltip: 'Move photo left',
+                  onPressed: index == 0 || _photoBusy
+                      ? null
+                      : () => _moveImage(index, -1),
+                ),
+                _photoAction(
+                  icon: image.isPrimary
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  tooltip: image.isPrimary
+                      ? 'Primary product photo'
+                      : 'Make primary photo',
+                  color: image.isPrimary ? AppColors.gold : AppColors.muted,
+                  onPressed: _photoBusy
+                      ? null
+                      : () => _setPrimaryImage(index),
+                ),
+                _photoAction(
+                  icon: Icons.chevron_right_rounded,
+                  tooltip: 'Move photo right',
+                  onPressed: index == _images.length - 1 || _photoBusy
+                      ? null
+                      : () => _moveImage(index, 1),
+                ),
+                _photoAction(
+                  icon: Icons.crop_rotate_rounded,
+                  tooltip: 'Rotate or crop photo',
+                  onPressed: _photoBusy ? null : () => _editImage(index),
+                ),
+                _photoAction(
+                  icon: Icons.close_rounded,
+                  tooltip: 'Remove photo',
+                  color: AppColors.danger,
+                  onPressed: _photoBusy ? null : () => _removeImage(index),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _photoAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+    Color color = AppColors.navy,
+  }) {
+    final enabled = onPressed != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            width: 26,
+            height: 28,
+            child: Icon(
+              icon,
+              size: 17,
+              color: enabled ? color : AppColors.muted.withValues(alpha: 0.4),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _allocationSection(AppStore store) {
+    final allocated = _allocatedTotal();
+    final stock = _stockValue();
+    final exceeds = allocated > stock;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (store.storageLocations.isEmpty)
+          const InlineMessage(
+            message:
+                'No storage locations exist yet. Add locations from the Storage Locations page before assigning stock.',
+            isError: false,
+          )
+        else if (_allocations.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceTint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Text(
+              'Stock is not assigned to a storage location yet.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            ),
+          )
+        else
+          Column(
+            children: [
+              for (var i = 0; i < _allocations.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                _allocationRow(store, i),
+              ],
+            ],
+          ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: store.storageLocations.isEmpty ? null : _assignLocation,
+              icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+              label: const Text('Assign Location'),
+            ),
+            Text(
+              'Assigned ${_numberText(allocated)} of ${_numberText(stock)} stock',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+        if (_allocationError != null) _FieldError(_allocationError!),
+        if (exceeds)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 15,
+                  color: AppColors.warning,
+                ),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Assigned quantity exceeds total stock. Saving will raise the item stock to match.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.warning,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _allocationRow(AppStore store, int index) {
+    final entry = _allocations[index];
+    final location = store.locationById(entry.locationId);
+    final color = parseLocationColor(store.effectiveColorHex(entry.locationId));
+    final path = store.locationPathLabel(entry.locationId);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LocationTag(
+                  label: location == null ? 'Unknown location' : path,
+                  color: color,
+                  maxWidth: 380,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  location == null
+                      ? 'This location no longer exists.'
+                      : '${location.levelType.label} · ${store.effectiveColorName(location.id)}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 96,
+            child: AppInput(
+              controller: entry.quantity,
+              hint: '0',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove location',
+            onPressed: () => _removeAllocation(index),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 18,
+              color: AppColors.muted,
+            ),
           ),
         ],
       ),
@@ -873,6 +1709,10 @@ class _ItemDialogState extends State<ItemDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _ocrPanel(),
+                      const SizedBox(height: 18),
+                      const _SectionLabel('Product Photos'),
+                      const SizedBox(height: 10),
+                      _photoGallery(),
                       const SizedBox(height: 18),
                       const _SectionLabel('Identification'),
                       const SizedBox(height: 10),
@@ -1178,7 +2018,11 @@ class _ItemDialogState extends State<ItemDialog> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 18),
+                      const _SectionLabel('Storage Locations'),
+                      const SizedBox(height: 10),
+                      _allocationSection(store),
+                      const SizedBox(height: 18),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -1228,7 +2072,7 @@ class _ItemDialogState extends State<ItemDialog> {
                     child: const Text('Cancel'),
                   ),
                   FilledButton.icon(
-                    onPressed: _save,
+                    onPressed: _photoBusy ? null : _save,
                     icon: Icon(
                       isEditing ? Icons.save_outlined : Icons.check_rounded,
                       size: 18,
@@ -1274,6 +2118,23 @@ class _AutoFilledBadge extends StatelessWidget {
       tone: PillTone.info,
       dense: true,
     );
+  }
+}
+
+class _AllocationEntry {
+  _AllocationEntry({
+    required this.locationId,
+    required String initialQuantity,
+    required VoidCallback onChanged,
+  }) : quantity = TextEditingController(text: initialQuantity) {
+    quantity.addListener(onChanged);
+  }
+
+  final String locationId;
+  final TextEditingController quantity;
+
+  void dispose() {
+    quantity.dispose();
   }
 }
 

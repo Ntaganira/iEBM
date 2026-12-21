@@ -14,6 +14,7 @@ import '../customers/customers_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../environment/environment_pages.dart';
 import '../items/items_page.dart';
+import '../locations/locations_page.dart';
 import '../operations/operations_pages.dart';
 import '../pos/pos_page.dart';
 import '../scan/scan_search_dialog.dart';
@@ -40,6 +41,8 @@ class _AppShellState extends State<AppShell> {
       GlobalKey<ScanSearchDialogState>();
   final GlobalKey<SalesPageState> _salesKey = GlobalKey<SalesPageState>();
   final GlobalKey<ItemsPageState> _itemsKey = GlobalKey<ItemsPageState>();
+  final GlobalKey<LocationsPageState> _locationsKey =
+      GlobalKey<LocationsPageState>();
   final GlobalKey<CustomersPageState> _customersKey = GlobalKey<CustomersPageState>();
   final GlobalKey<UsersPageState> _usersKey = GlobalKey<UsersPageState>();
   final GlobalKey<CodesPageState> _codesKey = GlobalKey<CodesPageState>();
@@ -182,6 +185,7 @@ class _AppShellState extends State<AppShell> {
             onScan: () =>
                 unawaited(_openScanDialog(target: ScanTarget.inventory)),
           ),
+        AppSection.locations => LocationsPage(key: _locationsKey),
         AppSection.customers => CustomersPage(key: _customersKey),
         AppSection.sales => SalesPage(
             key: _salesKey,
@@ -243,6 +247,14 @@ class _AppShellState extends State<AppShell> {
             label: 'New Item',
             style: TopBarActionStyle.filled,
             onPressed: () => _itemsKey.currentState?.openNewItem(),
+          ),
+        ],
+      AppSection.locations => [
+          TopBarAction(
+            icon: Icons.add_location_alt_outlined,
+            label: 'New Location',
+            style: TopBarActionStyle.filled,
+            onPressed: () => _locationsKey.currentState?.openNewLocation(),
           ),
         ],
       AppSection.customers => [
@@ -524,6 +536,13 @@ class _Sidebar extends StatelessWidget {
                       active: section == AppSection.items,
                       collapsed: !expanded,
                       onTap: () => onSelect(AppSection.items),
+                    ),
+                    _NavTile(
+                      icon: Icons.warehouse_outlined,
+                      label: 'Storage Locations',
+                      active: section == AppSection.locations,
+                      collapsed: !expanded,
+                      onTap: () => onSelect(AppSection.locations),
                     ),
                     _NavTile(
                       icon: Icons.people_outline_rounded,
@@ -901,44 +920,35 @@ class _TopBarState extends State<_TopBar> {
   }
 
   Widget _buildAction(BuildContext context, TopBarAction action) {
-    final theme = Theme.of(context);
-    final icon = Icon(action.icon, size: 17);
-    final label = Text(action.label);
-    final button = switch (action.style) {
-      TopBarActionStyle.filled => FilledButton.icon(
-          style: theme.filledButtonTheme.style?.copyWith(
-            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            ),
-          ),
-          onPressed: action.onPressed,
-          icon: icon,
-          label: label,
-        ),
-      TopBarActionStyle.outlined => OutlinedButton.icon(
-          style: theme.outlinedButtonTheme.style?.copyWith(
-            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            ),
-          ),
-          onPressed: action.onPressed,
-          icon: icon,
-          label: label,
-        ),
-      TopBarActionStyle.text => TextButton.icon(
-          style: theme.textButtonTheme.style?.copyWith(
-            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            ),
-          ),
-          onPressed: action.onPressed,
-          icon: icon,
-          label: label,
-        ),
-    };
+    final button = FilledButton.icon(
+      style: FilledButton.styleFrom(
+        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      ).copyWith(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.navy.withValues(alpha: 0.35);
+          }
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.focused)) {
+            return AppColors.hover;
+          }
+          return AppColors.navy;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return Colors.white.withValues(alpha: 0.85);
+          }
+          return Colors.white;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      onPressed: action.onPressed,
+      icon: Icon(action.icon, size: 17),
+      label: Text(action.label),
+    );
     if (action.tooltip == null) return button;
     return Tooltip(message: action.tooltip!, child: button);
   }
@@ -1047,21 +1057,21 @@ class _TopBarState extends State<_TopBar> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF5F7FA),
+                      color: AppColors.navy,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: AppColors.navy),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.more_horiz_rounded, size: 19, color: AppColors.navy),
+                        Icon(Icons.more_horiz_rounded, size: 19, color: Colors.white),
                         SizedBox(width: 4),
                         Text(
                           'Actions',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.navy,
+                            color: Colors.white,
                           ),
                         ),
                       ],

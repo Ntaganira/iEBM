@@ -16,6 +16,9 @@ ProductRepository createProductRepository(SharedPreferences prefs) =>
     SqliteProductRepository();
 
 class SqliteProductRepository implements ProductRepository {
+  SqliteProductRepository({this.databasePath});
+
+  final String? databasePath;
   sqflite.Database? _db;
   Future<void> _tail = Future<void>.value();
 
@@ -23,13 +26,18 @@ class SqliteProductRepository implements ProductRepository {
   Future<void> init() async {
     if (_db != null) return;
     final factory = _factory();
-    final dir = await getApplicationSupportDirectory();
-    await dir.create(recursive: true);
-    final path = p.join(dir.path, 'iebm_products.db');
+    final String path;
+    if (databasePath != null) {
+      path = databasePath!;
+    } else {
+      final dir = await getApplicationSupportDirectory();
+      await dir.create(recursive: true);
+      path = p.join(dir.path, 'iebm_products.db');
+    }
     final db = await factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -102,6 +110,68 @@ class SqliteProductRepository implements ProductRepository {
         keywords TEXT NOT NULL DEFAULT ''
       )
     ''');
+    await _createCatalogTables(db);
+  }
+
+  Future<void> _createCatalogTables(sqflite.Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS product_names (
+        item_cd TEXT PRIMARY KEY COLLATE NOCASE,
+        item_nm TEXT NOT NULL,
+        FOREIGN KEY (item_cd) REFERENCES products(item_cd)
+          ON UPDATE CASCADE ON DELETE CASCADE
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS storage_locations (
+        id TEXT PRIMARY KEY,
+        parent_id TEXT,
+        name TEXT NOT NULL,
+        level_type TEXT NOT NULL DEFAULT 'zone',
+        color_hex TEXT NOT NULL DEFAULT '',
+        color_name TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (parent_id) REFERENCES storage_locations(id)
+          ON UPDATE CASCADE ON DELETE RESTRICT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_storage_locations_parent ON storage_locations(parent_id)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS product_images (
+        id TEXT PRIMARY KEY,
+        item_cd TEXT NOT NULL COLLATE NOCASE,
+        file_name TEXT NOT NULL DEFAULT '',
+        mime_type TEXT NOT NULL DEFAULT 'image/png',
+        thumbnail TEXT NOT NULL DEFAULT '',
+        image_data TEXT NOT NULL DEFAULT '',
+        width INTEGER NOT NULL DEFAULT 0,
+        height INTEGER NOT NULL DEFAULT 0,
+        is_primary INTEGER NOT NULL DEFAULT 0,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (item_cd) REFERENCES products(item_cd)
+          ON UPDATE CASCADE ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_product_images_item ON product_images(item_cd)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS product_locations (
+        item_cd TEXT NOT NULL COLLATE NOCASE,
+        location_id TEXT NOT NULL,
+        quantity REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (item_cd, location_id),
+        FOREIGN KEY (item_cd) REFERENCES products(item_cd)
+          ON UPDATE CASCADE ON DELETE CASCADE,
+        FOREIGN KEY (location_id) REFERENCES storage_locations(id)
+          ON UPDATE CASCADE ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_product_locations_location ON product_locations(location_id)',
+    );
   }
 
   Future<void> _migrateSchema(sqflite.Database db) async {
@@ -129,6 +199,11 @@ class SqliteProductRepository implements ProductRepository {
         cls_nm TEXT NOT NULL,
         keywords TEXT NOT NULL DEFAULT ''
       )
+    ''');
+    await _createCatalogTables(db);
+    await db.execute('''
+      INSERT OR IGNORE INTO product_names (item_cd, item_nm)
+      SELECT item_cd, item_nm FROM products
     ''');
     final batch = db.batch();
     for (final classification in DemoSeed.itemClassifications()) {
@@ -188,14 +263,15 @@ class SqliteProductRepository implements ProductRepository {
             limit: 1,
           );
           if (oldRows.isNotEmpty) seq = _intOf(oldRows.first['seq']);
-          if (previous.toLowerCase() != snapshot.itemCd.toLowerCase()) {
+          if (previous != snapshot.itemCd) {
             await txn.delete(
               'product_tokens',
               where: 'item_cd = ? COLLATE NOCASE',
               whereArgs: [previous],
             );
-            await txn.delete(
+            await txn.update(
               'products',
+              {'item_cd': snapshot.itemCd},
               where: 'item_cd = ? COLLATE NOCASE',
               whereArgs: [previous],
             );
@@ -218,11 +294,25 @@ class SqliteProductRepository implements ProductRepository {
           seq = _intOf(maxRows.first['max_seq']) + 1;
         }
         final row = _toRow(snapshot)..['seq'] = seq;
-        await txn.insert(
+        final updated = await txn.update(
           'products',
           row,
-          conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
+          where: 'item_cd = ? COLLATE NOCASE',
+          whereArgs: [snapshot.itemCd],
         );
+        if (updated == 0) await txn.insert('products', row);
+        final nameUpdated = await txn.update(
+          'product_names',
+          {'item_nm': snapshot.itemNm},
+          where: 'item_cd = ? COLLATE NOCASE',
+          whereArgs: [snapshot.itemCd],
+        );
+        if (nameUpdated == 0) {
+          await txn.insert('product_names', {
+            'item_cd': snapshot.itemCd,
+            'item_nm': snapshot.itemNm,
+          });
+        }
         await txn.delete(
           'product_tokens',
           where: 'item_cd = ? COLLATE NOCASE',
@@ -267,14 +357,45 @@ class SqliteProductRepository implements ProductRepository {
       final db = _database;
       await db.transaction((txn) async {
         await txn.delete('product_tokens');
-        await txn.delete('products');
+        final incoming = snapshot
+            .map((item) => item.itemCd.trim().toLowerCase())
+            .toSet();
+        final existing = await txn.query('products', columns: ['item_cd']);
+        for (final row in existing) {
+          final code = row['item_cd']?.toString() ?? '';
+          if (!incoming.contains(code.toLowerCase())) {
+            await txn.delete(
+              'products',
+              where: 'item_cd = ? COLLATE NOCASE',
+              whereArgs: [code],
+            );
+          }
+        }
         final batch = txn.batch();
         var seq = snapshot.length;
         for (final item in snapshot) {
+          final row = _toRow(item)..['seq'] = seq;
+          batch.update(
+            'products',
+            row,
+            where: 'item_cd = ? COLLATE NOCASE',
+            whereArgs: [item.itemCd],
+          );
           batch.insert(
             'products',
-            _toRow(item)..['seq'] = seq,
-            conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
+            row,
+            conflictAlgorithm: sqflite.ConflictAlgorithm.ignore,
+          );
+          batch.update(
+            'product_names',
+            {'item_nm': item.itemNm},
+            where: 'item_cd = ? COLLATE NOCASE',
+            whereArgs: [item.itemCd],
+          );
+          batch.insert(
+            'product_names',
+            {'item_cd': item.itemCd, 'item_nm': item.itemNm},
+            conflictAlgorithm: sqflite.ConflictAlgorithm.ignore,
           );
           for (final token in ProductSearchEngine.tokensForItem(item)) {
             batch.insert(
@@ -366,6 +487,124 @@ class SqliteProductRepository implements ProductRepository {
         .toList();
   }
 
+  @override
+  Future<List<StorageLocation>> loadLocations() async {
+    await _tail;
+    final rows = await _database.query(
+      'storage_locations',
+      orderBy: 'sort_order ASC, name COLLATE NOCASE',
+    );
+    return rows.map(_locationFromRow).toList();
+  }
+
+  @override
+  Future<void> saveLocation(StorageLocation location) {
+    final snapshot = StorageLocation.fromJson(location.toJson());
+    return _enqueue(() async {
+      final db = _database;
+      await db.transaction((txn) async {
+        final row = _locationToRow(snapshot);
+        final updated = await txn.update(
+          'storage_locations',
+          row,
+          where: 'id = ?',
+          whereArgs: [snapshot.id],
+        );
+        if (updated == 0) await txn.insert('storage_locations', row);
+      });
+    });
+  }
+
+  @override
+  Future<void> deleteLocation(String locationId) {
+    return _enqueue(() async {
+      final db = _database;
+      await db.transaction((txn) async {
+        await txn.delete(
+          'product_locations',
+          where: 'location_id = ?',
+          whereArgs: [locationId],
+        );
+        await txn.delete(
+          'storage_locations',
+          where: 'id = ?',
+          whereArgs: [locationId],
+        );
+      });
+    });
+  }
+
+  @override
+  Future<List<ProductImage>> loadImages() async {
+    await _tail;
+    final rows = await _database.query(
+      'product_images',
+      orderBy: 'item_cd COLLATE NOCASE, sort_order ASC, id ASC',
+    );
+    return rows.map(_imageFromRow).toList();
+  }
+
+  @override
+  Future<void> saveImages(String itemCd, List<ProductImage> images) {
+    final snapshot = images
+        .map((image) => ProductImage.fromJson(image.toJson()))
+        .toList();
+    return _enqueue(() async {
+      final db = _database;
+      await db.transaction((txn) async {
+        await txn.delete(
+          'product_images',
+          where: 'item_cd = ? COLLATE NOCASE',
+          whereArgs: [itemCd],
+        );
+        final batch = txn.batch();
+        for (final image in snapshot) {
+          batch.insert('product_images', _imageToRow(image, itemCd));
+        }
+        await batch.commit(noResult: true);
+      });
+    });
+  }
+
+  @override
+  Future<List<ProductLocation>> loadProductLocations() async {
+    await _tail;
+    final rows = await _database.query(
+      'product_locations',
+      orderBy: 'item_cd COLLATE NOCASE, location_id ASC',
+    );
+    return rows.map(_productLocationFromRow).toList();
+  }
+
+  @override
+  Future<void> saveProductLocations(
+    String itemCd,
+    List<ProductLocation> locations,
+  ) {
+    final snapshot = locations
+        .map((location) => ProductLocation.fromJson(location.toJson()))
+        .toList();
+    return _enqueue(() async {
+      final db = _database;
+      await db.transaction((txn) async {
+        await txn.delete(
+          'product_locations',
+          where: 'item_cd = ? COLLATE NOCASE',
+          whereArgs: [itemCd],
+        );
+        final batch = txn.batch();
+        for (final location in snapshot) {
+          batch.insert('product_locations', {
+            'item_cd': itemCd,
+            'location_id': location.locationId,
+            'quantity': location.quantity,
+          });
+        }
+        await batch.commit(noResult: true);
+      });
+    });
+  }
+
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final result = _tail.then((_) => action());
     _tail = result.then<void>(
@@ -385,6 +624,60 @@ class SqliteProductRepository implements ProductRepository {
     if (value is num) return value.toInt();
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
+
+  Map<String, Object?> _locationToRow(StorageLocation location) => {
+        'id': location.id,
+        'parent_id': location.parentId,
+        'name': location.name,
+        'level_type': location.levelType.name,
+        'color_hex': location.colorHex,
+        'color_name': location.colorName,
+        'sort_order': location.sortOrder,
+      };
+
+  StorageLocation _locationFromRow(Map<String, Object?> row) =>
+      StorageLocation.fromJson({
+        'id': row['id'],
+        'parentId': row['parent_id'],
+        'name': row['name'],
+        'levelType': row['level_type'],
+        'colorHex': row['color_hex'],
+        'colorName': row['color_name'],
+        'sortOrder': row['sort_order'],
+      });
+
+  Map<String, Object?> _imageToRow(ProductImage image, String itemCd) => {
+        'id': image.id,
+        'item_cd': itemCd,
+        'file_name': image.fileName,
+        'mime_type': image.mimeType,
+        'thumbnail': base64Encode(image.thumbnailBytes),
+        'image_data': base64Encode(image.imageBytes),
+        'width': image.width,
+        'height': image.height,
+        'is_primary': image.isPrimary ? 1 : 0,
+        'sort_order': image.sortOrder,
+      };
+
+  ProductImage _imageFromRow(Map<String, Object?> row) => ProductImage.fromJson({
+        'id': row['id'],
+        'itemCd': row['item_cd'],
+        'fileName': row['file_name'],
+        'mimeType': row['mime_type'],
+        'thumbnailBytes': row['thumbnail'],
+        'imageBytes': row['image_data'],
+        'width': row['width'],
+        'height': row['height'],
+        'isPrimary': row['is_primary'] == 1,
+        'sortOrder': row['sort_order'],
+      });
+
+  ProductLocation _productLocationFromRow(Map<String, Object?> row) =>
+      ProductLocation.fromJson({
+        'itemCd': row['item_cd'],
+        'locationId': row['location_id'],
+        'quantity': row['quantity'],
+      });
 
   Map<String, Object?> _toRow(Item item) => {
         'item_cd': item.itemCd,

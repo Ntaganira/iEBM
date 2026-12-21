@@ -177,6 +177,101 @@ abstract final class DemoSeed {
         ),
       ];
 
+  static const String mainStoreId = 'loc-main-store';
+  static const String kalisimbiId = 'loc-kalisimbi';
+  static const String blockAId = 'loc-block-a';
+  static const String rack3Id = 'loc-rack-3';
+  static const String row1Id = 'loc-row-1';
+  static const String muhaburaId = 'loc-muhabura';
+  static const String blockBId = 'loc-block-b';
+  static const String coldRoomAId = 'loc-cold-room-a';
+  static const String rack1Id = 'loc-rack-1';
+
+  static List<StorageLocation> storageLocations() => const [
+        StorageLocation(
+          id: mainStoreId,
+          name: 'Main Store',
+          levelType: StorageLevel.store,
+          sortOrder: 0,
+        ),
+        StorageLocation(
+          id: kalisimbiId,
+          parentId: mainStoreId,
+          name: 'Kalisimbi',
+          levelType: StorageLevel.zone,
+          colorHex: '#1E9E6A',
+          colorName: 'Emerald',
+          sortOrder: 1,
+        ),
+        StorageLocation(
+          id: blockAId,
+          parentId: kalisimbiId,
+          name: 'Block A',
+          levelType: StorageLevel.block,
+          sortOrder: 1,
+        ),
+        StorageLocation(
+          id: rack3Id,
+          parentId: blockAId,
+          name: 'Rack 3',
+          levelType: StorageLevel.rack,
+          sortOrder: 1,
+        ),
+        StorageLocation(
+          id: row1Id,
+          parentId: rack3Id,
+          name: 'Row 1',
+          levelType: StorageLevel.bin,
+          sortOrder: 1,
+        ),
+        StorageLocation(
+          id: muhaburaId,
+          parentId: mainStoreId,
+          name: 'Muhabura',
+          levelType: StorageLevel.zone,
+          colorHex: '#6B46C1',
+          colorName: 'Purple',
+          sortOrder: 2,
+        ),
+        StorageLocation(
+          id: blockBId,
+          parentId: muhaburaId,
+          name: 'Block B',
+          levelType: StorageLevel.block,
+          sortOrder: 1,
+        ),
+        StorageLocation(
+          id: coldRoomAId,
+          parentId: mainStoreId,
+          name: 'Cold Room A',
+          levelType: StorageLevel.zone,
+          colorHex: '#2563EB',
+          colorName: 'Blue',
+          sortOrder: 3,
+        ),
+        StorageLocation(
+          id: rack1Id,
+          parentId: coldRoomAId,
+          name: 'Rack 1',
+          levelType: StorageLevel.rack,
+          sortOrder: 1,
+        ),
+      ];
+
+  /// Demo stock split by location. The values sum to each item's demo stock.
+  static Map<String, Map<String, double>> productLocationQuantities() => {
+        'RW1010101000001': {blockAId: 20, row1Id: 100},
+        'RW1010102000001': {blockAId: 150, rack3Id: 150, row1Id: 100},
+        'RW1010103000001': {blockAId: 200, row1Id: 400},
+        'RW1010104000001': {coldRoomAId: 50, rack1Id: 100},
+        'RW1010105000001': {muhaburaId: 30, blockBId: 50},
+        'RW1010106000001': {blockBId: 300},
+        'RW1010107000001': {blockAId: 100, blockBId: 100},
+        'RW1010108000001': {row1Id: 40},
+        'RW1010109000001': {blockAId: 100, rack3Id: 150},
+        'RW1010110000001': {muhaburaId: 40, blockBId: 50},
+      };
+
   static List<Customer> customers() => [
         Customer(
           custNo: '1',
