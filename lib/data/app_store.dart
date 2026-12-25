@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -93,6 +93,7 @@ class AppStore extends ChangeNotifier {
   List<Customer> customers = [];
   List<Sale> sales = [];
   List<VsdcQueueEntry> vsdcQueue = [];
+  MasterDataCatalog masterData = const MasterDataCatalog();
   bool _vsdcSyncing = false;
   bool _coreReady = false;
   bool _closing = false;
@@ -322,6 +323,11 @@ class AppStore extends ChangeNotifier {
       users = stored.users;
       customers = stored.customers;
       sales = stored.sales;
+      masterData = stored.masterData;
+      if (!masterData.seeded) {
+        masterData = DemoSeed.masterData();
+        await repo.saveMasterData(masterData);
+      }
       vsdcQueue = stored.queue
           .map((entry) => VsdcQueueEntry.fromJson(entry.toJson()))
           .toList();
@@ -344,6 +350,7 @@ class AppStore extends ChangeNotifier {
     users = legacyUsers ?? DemoSeed.users();
     customers = legacyCustomers ?? DemoSeed.customers();
     sales = legacySales ?? [];
+    masterData = DemoSeed.masterData();
     if (!hasLegacy || legacySales == null) {
       _seedDemoSales();
     }
@@ -357,6 +364,7 @@ class AppStore extends ChangeNotifier {
         customers: customers,
         sales: sales,
         queue: vsdcQueue,
+        masterData: masterData,
       ),
     );
     await repo.flush();
@@ -558,6 +566,20 @@ class AppStore extends ChangeNotifier {
             (_) {},
             onError: (Object error, StackTrace stack) {
               debugPrint('Failed to delete VSDC queue entry $id: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistMasterData() {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    final snapshot = MasterDataCatalog.fromJson(masterData.toJson());
+    unawaited(
+      repo.saveMasterData(snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist master data: $error');
             },
           ),
     );
@@ -1036,9 +1058,25 @@ class AppStore extends ChangeNotifier {
     final now = nowStamp();
     final taxLines = <({String taxType, TaxLine line})>[];
     final saleItems = <SaleItem>[];
+    final payment = paymentMethodByCode(pmtTyCd);
+    final invoiceType = invoiceTypeByCode(rcptTyCd);
+    final currency = activeCurrencies.firstWhere(
+      (entry) => entry.code.toUpperCase() == 'RWF',
+      orElse: () => activeCurrencies.isEmpty
+          ? const Currency(
+              id: 'cur-rwf',
+              name: 'Rwandan Franc',
+              code: 'RWF',
+              symbol: 'RWF',
+            )
+          : activeCurrencies.first,
+    );
     var seq = 0;
     for (final draft in drafts) {
       final line = draft.line;
+      final normalizedTax = TaxEngine.normalizeTaxType(draft.item.taxTyCd);
+      final taxCategory = taxCategoryByCode(normalizedTax);
+      final fallbackRate = normalizedTax == 'B' ? 18.0 : 0.0;
       seq += 1;
       saleItems.add(SaleItem(
         itemSeq: seq,
@@ -1054,7 +1092,9 @@ class AppStore extends ChangeNotifier {
         splyAmt: line.splyAmt,
         dcRt: draft.discountRate,
         dcAmt: line.dcAmt,
-        taxTyCd: TaxEngine.normalizeTaxType(draft.item.taxTyCd),
+        taxTyCd: normalizedTax,
+        taxTyNm: taxCategory?.name ?? '',
+        taxRt: taxCategory?.taxRate ?? fallbackRate,
         ttCatCd: draft.item.ttCatCd,
         taxblAmt: line.taxblAmt,
         taxAmt: line.taxAmt,
@@ -1073,7 +1113,13 @@ class AppStore extends ChangeNotifier {
       custBhfId: customer.custBhfId,
       salesTyCd: 'N',
       rcptTyCd: rcptTyCd,
+      rcptTyNm: invoiceType?.name ?? '',
       pmtTyCd: pmtTyCd,
+      pmtTyNm: payment?.name ?? '',
+      currencyCd: currency.code,
+      currencyNm: currency.name,
+      currencySymbol: currency.symbol,
+      currencyPrecision: currency.decimalPrecision,
       salesSttsCd: '01',
       salesDt: todayStamp(),
       cfmDt: now,
@@ -1486,6 +1532,7 @@ class AppStore extends ChangeNotifier {
     sale.custNm = customer.custNm;
     sale.custBhfId = customer.custBhfId;
     sale.pmtTyCd = pmtTyCd;
+    sale.pmtTyNm = paymentMethodByCode(pmtTyCd)?.name ?? '';
     sale.remark = remark;
     _persistSale(sale);
     _refreshQueuePayload(sale, resetFailed: true);
@@ -1574,6 +1621,680 @@ class AppStore extends ChangeNotifier {
       }
       return true;
     }).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Master data
+  // ---------------------------------------------------------------------------
+
+  bool get canManageMasterData {
+    final role = currentUser?.role.trim().toLowerCase();
+    return role == null ||
+        role.isEmpty ||
+        role == 'administrator' ||
+        role == 'manager' ||
+        role == 'it admin';
+  }
+
+  String? _masterPermissionError() => canManageMasterData
+      ? null
+      : 'Only administrators and managers can change POS configuration.';
+
+  static String _nameKey(String value) => value.trim().toLowerCase();
+
+  static String? _requiredText(String value, String label) =>
+      value.trim().isEmpty ? '$label is required.' : null;
+
+  static List<T> _sortedByName<T>(
+    Iterable<T> values,
+    String Function(T) nameOf,
+  ) {
+    final result = values.toList();
+    result.sort(
+      (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
+    );
+    return result;
+  }
+
+  List<ProductCategory> get activeProductCategories {
+    final result = masterData.categories.where((entry) => entry.isActive).toList();
+    result.sort((a, b) {
+      final order = a.displayOrder.compareTo(b.displayOrder);
+      if (order != 0) return order;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return result;
+  }
+
+  List<ProductColor> get activeProductColors =>
+      _sortedByName(masterData.colors.where((entry) => entry.isActive), (e) => e.name);
+
+  List<UnitOfMeasure> get activeUnits => _sortedByName(
+        masterData.units.where((entry) => entry.isActive),
+        (e) => e.name,
+      );
+
+  List<PaymentMethod> get activePaymentMethods => _sortedByName(
+        masterData.paymentMethods.where((entry) => entry.isActive),
+        (e) => e.name,
+      );
+
+  List<InvoiceType> get activeInvoiceTypes => _sortedByName(
+        masterData.invoiceTypes.where((entry) => entry.isActive),
+        (e) => e.name,
+      );
+
+  List<Currency> get activeCurrencies => _sortedByName(
+        masterData.currencies.where((entry) => entry.isActive),
+        (e) => e.name,
+      );
+
+  Currency get defaultCurrency {
+    final currencies = activeCurrencies;
+    for (final entry in currencies) {
+      if (entry.code.trim().toUpperCase() == 'RWF') return entry;
+    }
+    if (currencies.isNotEmpty) return currencies.first;
+    return const Currency(
+      id: 'cur-rwf',
+      name: 'Rwandan Franc',
+      code: 'RWF',
+      symbol: 'RWF',
+    );
+  }
+
+  List<CustomerType> get activeCustomerTypes => _sortedByName(
+        masterData.customerTypes.where((entry) => entry.isActive),
+        (e) => e.name,
+      );
+
+  List<TaxCategory> get activeTaxCategories {
+    final result = masterData.taxCategories.where((entry) => entry.isActive).toList();
+    result.sort((a, b) => a.taxCode.compareTo(b.taxCode));
+    return result;
+  }
+
+  List<StorageLocation> get activeLocations =>
+      storageLocations.where((entry) => entry.isActive).toList();
+
+  ProductCategory? productCategoryById(String? id) {
+    final key = id?.trim() ?? '';
+    if (key.isEmpty) return null;
+    for (final entry in masterData.categories) {
+      if (entry.id == key) return entry;
+    }
+    return null;
+  }
+
+  ProductCategory? productCategoryByName(String? name) {
+    final key = _nameKey(name ?? '');
+    if (key.isEmpty) return null;
+    for (final entry in masterData.categories) {
+      if (_nameKey(entry.name) == key) return entry;
+    }
+    return null;
+  }
+
+  ProductColor? productColorById(String? id) {
+    final key = id?.trim() ?? '';
+    if (key.isEmpty) return null;
+    for (final entry in masterData.colors) {
+      if (entry.id == key) return entry;
+    }
+    return null;
+  }
+
+  ProductColor? productColorByHex(String? hex) {
+    final key = (hex ?? '').trim().toUpperCase();
+    if (key.isEmpty) return null;
+    for (final entry in masterData.colors) {
+      if (entry.hexCode.trim().toUpperCase() == key) return entry;
+    }
+    return null;
+  }
+
+  UnitOfMeasure? unitBySymbol(String? symbol) {
+    final key = (symbol ?? '').trim().toLowerCase();
+    if (key.isEmpty) return null;
+    for (final entry in masterData.units) {
+      if (entry.symbol.trim().toLowerCase() == key) return entry;
+    }
+    return null;
+  }
+
+  PaymentMethod? paymentMethodByCode(String? code) {
+    final key = (code ?? '').trim().toLowerCase();
+    if (key.isEmpty) return null;
+    for (final entry in masterData.paymentMethods) {
+      if (entry.code.trim().toLowerCase() == key) return entry;
+    }
+    return null;
+  }
+
+  InvoiceType? invoiceTypeByCode(String? code) {
+    final key = (code ?? '').trim().toLowerCase();
+    if (key.isEmpty) return null;
+    for (final entry in masterData.invoiceTypes) {
+      if (entry.code.trim().toLowerCase() == key) return entry;
+    }
+    return null;
+  }
+
+  Currency? currencyByCode(String? code) {
+    final key = (code ?? '').trim().toLowerCase();
+    if (key.isEmpty) return null;
+    for (final entry in masterData.currencies) {
+      if (entry.code.trim().toLowerCase() == key) return entry;
+    }
+    return null;
+  }
+
+  CustomerType? customerTypeById(String? id) {
+    final key = id?.trim() ?? '';
+    if (key.isEmpty) return null;
+    for (final entry in masterData.customerTypes) {
+      if (entry.id == key) return entry;
+    }
+    return null;
+  }
+
+  TaxCategory? taxCategoryByCode(String? code) {
+    final key = TaxEngine.normalizeTaxType((code ?? '').trim());
+    for (final entry in masterData.taxCategories) {
+      if (entry.taxCode.trim().toUpperCase() == key) return entry;
+    }
+    return null;
+  }
+
+  String productCategoryLabel(String? categoryId) =>
+      productCategoryById(categoryId)?.name ?? '';
+
+  String taxCategoryLabel(String code) {
+    final category = taxCategoryByCode(code);
+    if (category == null) return code;
+    return '${category.taxCode} - ${category.name}';
+  }
+
+  String taxCategoryShortLabel(String code) {
+    final category = taxCategoryByCode(code);
+    if (category == null) return code;
+    final rate = category.taxRate;
+    final rateText = rate == rate.roundToDouble()
+        ? rate.toInt().toString()
+        : rate.toStringAsFixed(1);
+    return '${category.taxCode} ${category.name} ($rateText%)';
+  }
+
+  void _applyMasterData({
+    List<ProductCategory>? categories,
+    List<ProductColor>? colors,
+    List<UnitOfMeasure>? units,
+    List<PaymentMethod>? paymentMethods,
+    List<InvoiceType>? invoiceTypes,
+    List<Currency>? currencies,
+    List<CustomerType>? customerTypes,
+    List<TaxCategory>? taxCategories,
+  }) {
+    masterData = MasterDataCatalog(
+      seeded: true,
+      categories: categories ?? masterData.categories,
+      colors: colors ?? masterData.colors,
+      units: units ?? masterData.units,
+      paymentMethods: paymentMethods ?? masterData.paymentMethods,
+      invoiceTypes: invoiceTypes ?? masterData.invoiceTypes,
+      currencies: currencies ?? masterData.currencies,
+      customerTypes: customerTypes ?? masterData.customerTypes,
+      taxCategories: taxCategories ?? masterData.taxCategories,
+    );
+    _persistMasterData();
+    notifyListeners();
+  }
+
+  String? saveProductCategory(ProductCategory category) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = category.name.trim();
+    final nameError = _requiredText(name, 'Category name');
+    if (nameError != null) return nameError;
+    final id = category.id.trim().isEmpty ? const Uuid().v4() : category.id.trim();
+    for (final existing in masterData.categories) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A category with this name already exists.';
+      }
+    }
+    final saved = category.copyWith(
+      id: id,
+      name: name,
+      description: category.description.trim(),
+      iconName: category.iconName.trim(),
+    );
+    final next = [...masterData.categories];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(categories: next);
+    return null;
+  }
+
+  String? deleteProductCategory(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final category = productCategoryById(id);
+    if (category == null) return 'Category was not found.';
+    if (items.any((item) => item.categoryId == id)) {
+      return '${category.name} is assigned to products. Reassign them or deactivate this category instead.';
+    }
+    _applyMasterData(
+      categories: masterData.categories.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? saveProductColor(ProductColor color) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = color.name.trim();
+    final nameError = _requiredText(name, 'Color name');
+    if (nameError != null) return nameError;
+    final hex = color.hexCode.trim().toUpperCase();
+    if (!RegExp(r'^#[0-9A-F]{6}$').hasMatch(hex)) {
+      return 'Enter a valid hex color such as #1E9E6A.';
+    }
+    final id = color.id.trim().isEmpty ? const Uuid().v4() : color.id.trim();
+    for (final existing in masterData.colors) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A color with this name already exists.';
+      }
+      if (existing.hexCode.trim().toUpperCase() == hex) {
+        return 'A color with this hex code already exists.';
+      }
+    }
+    final saved = color.copyWith(id: id, name: name, hexCode: hex);
+    final next = [...masterData.colors];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(colors: next);
+    return null;
+  }
+
+  String? deleteProductColor(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final color = productColorById(id);
+    if (color == null) return 'Color was not found.';
+    final inUse = storageLocations.any(
+      (location) =>
+          location.colorHex.trim().toUpperCase() == color.hexCode.trim().toUpperCase(),
+    );
+    if (inUse) {
+      return '${color.name} is used by storage locations. Recolor them or deactivate this color instead.';
+    }
+    _applyMasterData(
+      colors: masterData.colors.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? saveUnitOfMeasure(UnitOfMeasure unit) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = unit.name.trim();
+    final nameError = _requiredText(name, 'Unit name');
+    if (nameError != null) return nameError;
+    final symbol = unit.symbol.trim().toUpperCase();
+    if (symbol.isEmpty) return 'Unit symbol is required.';
+    if (!RegExp(r'^[A-Z0-9_-]+$').hasMatch(symbol)) {
+      return 'Unit symbol may only contain letters, numbers, dashes and underscores.';
+    }
+    final id = unit.id.trim().isEmpty ? const Uuid().v4() : unit.id.trim();
+    for (final existing in masterData.units) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A unit with this name already exists.';
+      }
+      if (existing.symbol.trim().toUpperCase() == symbol) {
+        return 'A unit with this symbol already exists.';
+      }
+    }
+    final saved = unit.copyWith(
+      id: id,
+      name: name,
+      symbol: symbol,
+      description: unit.description.trim(),
+    );
+    final next = [...masterData.units];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(units: next);
+    return null;
+  }
+
+  String? deleteUnitOfMeasure(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    UnitOfMeasure? unit;
+    for (final entry in masterData.units) {
+      if (entry.id == id) unit = entry;
+    }
+    if (unit == null) return 'Unit was not found.';
+    final symbolKey = unit.symbol.trim().toLowerCase();
+    bool matches(String code) => code.trim().toLowerCase() == symbolKey;
+    final usedByItem = items.any(
+      (item) => matches(item.pkgUnitCd) || matches(item.qtyUnitCd),
+    );
+    final usedBySale = sales.any(
+      (sale) => sale.items.any(
+        (item) => matches(item.pkgUnitCd) || matches(item.qtyUnitCd),
+      ),
+    );
+    if (usedByItem || usedBySale) {
+      return '${unit.symbol} is referenced by products or invoices. Deactivate this unit instead.';
+    }
+    _applyMasterData(
+      units: masterData.units.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? savePaymentMethod(PaymentMethod method) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = method.name.trim();
+    final nameError = _requiredText(name, 'Payment method name');
+    if (nameError != null) return nameError;
+    final code = method.code.trim();
+    if (code.isEmpty) return 'Payment method code is required.';
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(code)) {
+      return 'Payment code may only contain letters, numbers, dashes and underscores.';
+    }
+    final id = method.id.trim().isEmpty ? const Uuid().v4() : method.id.trim();
+    for (final existing in masterData.paymentMethods) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A payment method with this name already exists.';
+      }
+      if (existing.code.trim().toLowerCase() == code.toLowerCase()) {
+        return 'A payment method with this code already exists.';
+      }
+    }
+    final saved = method.copyWith(
+      id: id,
+      name: name,
+      code: code,
+      iconName: method.iconName.trim(),
+      description: method.description.trim(),
+    );
+    final next = [...masterData.paymentMethods];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(paymentMethods: next);
+    return null;
+  }
+
+  String? deletePaymentMethod(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    PaymentMethod? method;
+    for (final entry in masterData.paymentMethods) {
+      if (entry.id == id) method = entry;
+    }
+    if (method == null) return 'Payment method was not found.';
+    if (sales.any((sale) => sale.pmtTyCd.trim().toLowerCase() == method!.code.trim().toLowerCase())) {
+      return '${method.name} is referenced by invoices. Deactivate it instead.';
+    }
+    _applyMasterData(
+      paymentMethods:
+          masterData.paymentMethods.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? saveInvoiceType(InvoiceType type) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = type.name.trim();
+    final nameError = _requiredText(name, 'Invoice type name');
+    if (nameError != null) return nameError;
+    final code = type.code.trim().toUpperCase();
+    if (code.isEmpty) return 'Invoice type code is required.';
+    if (!RegExp(r'^[A-Z0-9_-]+$').hasMatch(code)) {
+      return 'Invoice type code may only contain letters, numbers, dashes and underscores.';
+    }
+    final id = type.id.trim().isEmpty ? const Uuid().v4() : type.id.trim();
+    for (final existing in masterData.invoiceTypes) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'An invoice type with this name already exists.';
+      }
+      if (existing.code.trim().toUpperCase() == code) {
+        return 'An invoice type with this code already exists.';
+      }
+    }
+    final saved = type.copyWith(
+      id: id,
+      name: name,
+      code: code,
+      description: type.description.trim(),
+    );
+    final next = [...masterData.invoiceTypes];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(invoiceTypes: next);
+    return null;
+  }
+
+  String? deleteInvoiceType(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    InvoiceType? type;
+    for (final entry in masterData.invoiceTypes) {
+      if (entry.id == id) type = entry;
+    }
+    if (type == null) return 'Invoice type was not found.';
+    if (sales.any((sale) => sale.rcptTyCd.trim().toUpperCase() == type!.code.trim().toUpperCase())) {
+      return '${type.name} is referenced by invoices. Deactivate it instead.';
+    }
+    _applyMasterData(
+      invoiceTypes:
+          masterData.invoiceTypes.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? saveCurrency(Currency currency) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = currency.name.trim();
+    final nameError = _requiredText(name, 'Currency name');
+    if (nameError != null) return nameError;
+    final code = currency.code.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(code)) {
+      return 'Currency code must be a 3-letter ISO code such as RWF.';
+    }
+    final symbol = currency.symbol.trim();
+    if (symbol.isEmpty) return 'Currency symbol is required.';
+    if (currency.decimalPrecision < 0 || currency.decimalPrecision > 4) {
+      return 'Decimal precision must be between 0 and 4.';
+    }
+    final id = currency.id.trim().isEmpty ? const Uuid().v4() : currency.id.trim();
+    for (final existing in masterData.currencies) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A currency with this name already exists.';
+      }
+      if (existing.code.trim().toUpperCase() == code) {
+        return 'A currency with this code already exists.';
+      }
+    }
+    final saved = currency.copyWith(id: id, name: name, code: code, symbol: symbol);
+    final next = [...masterData.currencies];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(currencies: next);
+    return null;
+  }
+
+  String? deleteCurrency(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    Currency? currency;
+    for (final entry in masterData.currencies) {
+      if (entry.id == id) currency = entry;
+    }
+    if (currency == null) return 'Currency was not found.';
+    final codeKey = currency.code.trim().toUpperCase();
+    if (sales.any((sale) => sale.effectiveCurrencyCode == codeKey)) {
+      return '${currency.code} is referenced by invoices. Deactivate it instead.';
+    }
+    _applyMasterData(
+      currencies: masterData.currencies.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? saveCustomerType(CustomerType type) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = type.name.trim();
+    final nameError = _requiredText(name, 'Customer type name');
+    if (nameError != null) return nameError;
+    final id = type.id.trim().isEmpty ? const Uuid().v4() : type.id.trim();
+    for (final existing in masterData.customerTypes) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A customer type with this name already exists.';
+      }
+    }
+    final saved = type.copyWith(
+      id: id,
+      name: name,
+      description: type.description.trim(),
+    );
+    final next = [...masterData.customerTypes];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(customerTypes: next);
+    return null;
+  }
+
+  String? deleteCustomerType(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    CustomerType? type;
+    for (final entry in masterData.customerTypes) {
+      if (entry.id == id) type = entry;
+    }
+    if (type == null) return 'Customer type was not found.';
+    if (customers.any((customer) => customer.custTypeId == id)) {
+      return '${type.name} is assigned to customers. Reassign them or deactivate it instead.';
+    }
+    _applyMasterData(
+      customerTypes:
+          masterData.customerTypes.where((entry) => entry.id != id).toList(),
+    );
+    return null;
+  }
+
+  String? saveTaxCategory(TaxCategory category) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    final name = category.name.trim();
+    final nameError = _requiredText(name, 'Tax category name');
+    if (nameError != null) return nameError;
+    final taxCode = category.taxCode.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z]$').hasMatch(taxCode)) {
+      return 'Tax code must be a single letter (A, B, C or D).';
+    }
+    if (!category.taxRate.isFinite || category.taxRate < 0 || category.taxRate > 100) {
+      return 'Tax rate must be between 0 and 100.';
+    }
+    final id = category.id.trim().isEmpty ? const Uuid().v4() : category.id.trim();
+    for (final existing in masterData.taxCategories) {
+      if (existing.id == id) continue;
+      if (_nameKey(existing.name) == _nameKey(name)) {
+        return 'A tax category with this name already exists.';
+      }
+      if (existing.taxCode.trim().toUpperCase() == taxCode) {
+        return 'A tax category with this code already exists.';
+      }
+    }
+    final saved = category.copyWith(
+      id: id,
+      name: name,
+      taxCode: taxCode,
+      description: category.description.trim(),
+    );
+    final next = [...masterData.taxCategories];
+    final index = next.indexWhere((entry) => entry.id == id);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    _applyMasterData(taxCategories: next);
+    return null;
+  }
+
+  String? deleteTaxCategory(String id) {
+    final permission = _masterPermissionError();
+    if (permission != null) return permission;
+    TaxCategory? category;
+    for (final entry in masterData.taxCategories) {
+      if (entry.id == id) category = entry;
+    }
+    if (category == null) return 'Tax category was not found.';
+    final codeKey = category.taxCode.trim().toUpperCase();
+    final usedByItem = items.any(
+      (item) => TaxEngine.normalizeTaxType(item.taxTyCd) == codeKey,
+    );
+    final usedBySale = sales.any(
+      (sale) =>
+          sale.items.any(
+            (item) =>
+                TaxEngine.normalizeTaxType(item.taxTyCd) == codeKey,
+          ) ||
+          (codeKey == 'A' && (sale.taxblAmtA != 0 || sale.taxAmtA != 0)) ||
+          (codeKey == 'B' && (sale.taxblAmtB != 0 || sale.taxAmtB != 0)) ||
+          (codeKey == 'C' && (sale.taxblAmtC != 0 || sale.taxAmtC != 0)) ||
+          (codeKey == 'D' && (sale.taxblAmtD != 0 || sale.taxAmtD != 0)),
+    );
+    if (usedByItem || usedBySale) {
+      return '${category.taxCode} is referenced by products or invoices. Deactivate it instead.';
+    }
+    _applyMasterData(
+      taxCategories:
+          masterData.taxCategories.where((entry) => entry.id != id).toList(),
+    );
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -1684,8 +2405,23 @@ class AppStore extends ChangeNotifier {
     required StorageLevel levelType,
     required String colorHex,
     String? editingId,
+    String code = '',
   }) {
     if (name.trim().isEmpty) return 'Location name is required.';
+    final trimmedCode = code.trim();
+    if (trimmedCode.isNotEmpty &&
+        !RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(trimmedCode)) {
+      return 'Location code may only contain letters, numbers, dots, dashes and underscores.';
+    }
+    if (trimmedCode.isNotEmpty) {
+      final codeKey = trimmedCode.toLowerCase();
+      for (final existing in storageLocations) {
+        if (editingId != null && existing.id == editingId) continue;
+        if (existing.code.trim().toLowerCase() == codeKey) {
+          return 'A location with this code already exists.';
+        }
+      }
+    }
     final trimmedParent = parentId?.trim() ?? '';
     StorageLocation? parent;
     if (trimmedParent.isNotEmpty) {
@@ -1733,6 +2469,7 @@ class AppStore extends ChangeNotifier {
       parentId: location.parentId,
       levelType: location.levelType,
       colorHex: location.colorHex,
+      code: location.code,
     );
     if (error != null) return error;
     final id = location.id.trim().isEmpty ? newLocationId() : location.id.trim();
@@ -1746,10 +2483,14 @@ class AppStore extends ChangeNotifier {
       id: id,
       parentId: parentKey.isEmpty ? null : parentKey,
       name: location.name.trim(),
+      code: location.code.trim(),
+      description: location.description.trim(),
+      address: location.address.trim(),
       levelType: location.levelType,
       colorHex: location.colorHex.trim().toUpperCase(),
       colorName: location.colorName.trim(),
       sortOrder: location.sortOrder > 0 ? location.sortOrder : nextOrder,
+      isActive: location.isActive,
     );
     storageLocations.add(saved);
     _persistLocation(saved);
@@ -1766,6 +2507,7 @@ class AppStore extends ChangeNotifier {
       levelType: updated.levelType,
       colorHex: updated.colorHex,
       editingId: originalId,
+      code: updated.code,
     );
     if (error != null) return error;
     final parentKey = updated.parentId?.trim() ?? '';
@@ -1773,10 +2515,14 @@ class AppStore extends ChangeNotifier {
       id: originalId,
       parentId: parentKey.isEmpty ? null : parentKey,
       name: updated.name.trim(),
+      code: updated.code.trim(),
+      description: updated.description.trim(),
+      address: updated.address.trim(),
       levelType: updated.levelType,
       colorHex: updated.colorHex.trim().toUpperCase(),
       colorName: updated.colorName.trim(),
       sortOrder: updated.sortOrder,
+      isActive: updated.isActive,
     );
     storageLocations[index] = saved;
     _persistLocation(saved);
@@ -2250,11 +2996,21 @@ class AppStore extends ChangeNotifier {
     }
     final classError = _classificationError(item.itemClsCd);
     if (classError != null) return classError;
+    final categoryKey = item.categoryId.trim();
+    if (categoryKey.isNotEmpty && productCategoryById(categoryKey) == null) {
+      return 'Select a valid product category.';
+    }
+    final normalizedTax = TaxEngine.normalizeTaxType(item.taxTyCd);
+    if (taxCategoryByCode(normalizedTax) == null) {
+      return 'Select a valid tax category.';
+    }
     final barcodeError = _barcodeConflict(item.bcd);
     if (barcodeError != null) return barcodeError;
     item.itemCd = code;
     item.itemNm = item.itemNm.trim();
     item.itemClsCd = item.itemClsCd.trim();
+    item.categoryId = categoryKey;
+    item.taxTyCd = normalizedTax;
     item.bcd = item.bcd.trim();
     item.aliases = _cleanAliases(item.itemNm, item.aliases);
     items.insert(0, item);
@@ -2280,11 +3036,21 @@ class AppStore extends ChangeNotifier {
     }
     final classError = _classificationError(updated.itemClsCd);
     if (classError != null) return classError;
+    final categoryKey = updated.categoryId.trim();
+    if (categoryKey.isNotEmpty && productCategoryById(categoryKey) == null) {
+      return 'Select a valid product category.';
+    }
+    final normalizedTax = TaxEngine.normalizeTaxType(updated.taxTyCd);
+    if (taxCategoryByCode(normalizedTax) == null) {
+      return 'Select a valid tax category.';
+    }
     final barcodeError = _barcodeConflict(updated.bcd, excludeItemCd: previousCode);
     if (barcodeError != null) return barcodeError;
     updated.itemCd = code;
     updated.itemNm = updated.itemNm.trim();
     updated.itemClsCd = updated.itemClsCd.trim();
+    updated.categoryId = categoryKey;
+    updated.taxTyCd = normalizedTax;
     updated.bcd = updated.bcd.trim();
     updated.aliases = _cleanAliases(updated.itemNm, updated.aliases);
     items[index] = updated;
@@ -2439,6 +3205,10 @@ class AppStore extends ChangeNotifier {
       return 'Customer number already exists.';
     }
     final isWalkIn = trimTin.toUpperCase() == 'NA';
+    if (customer.custTypeId.trim().isNotEmpty &&
+        customerTypeById(customer.custTypeId.trim()) == null) {
+      return 'Select a valid customer type.';
+    }
     if (!isWalkIn &&
         customers.any(
           (c) => c.custTin.trim().toLowerCase() == trimTin.toLowerCase(),
@@ -2450,6 +3220,7 @@ class AppStore extends ChangeNotifier {
       custTin: isWalkIn ? 'NA' : trimTin,
       custNm: trimNm,
       custBhfId: customer.custBhfId,
+      custTypeId: customer.custTypeId.trim(),
       adrs: customer.adrs.trim(),
       telNo: customer.telNo.trim(),
       email: customer.email.trim(),
@@ -2475,6 +3246,10 @@ class AppStore extends ChangeNotifier {
       return 'Customer number already exists.';
     }
     final isWalkIn = trimTin.toUpperCase() == 'NA';
+    if (updated.custTypeId.trim().isNotEmpty &&
+        customerTypeById(updated.custTypeId.trim()) == null) {
+      return 'Select a valid customer type.';
+    }
     if (!isWalkIn &&
         customers.any(
           (c) =>
@@ -2488,6 +3263,7 @@ class AppStore extends ChangeNotifier {
       custTin: isWalkIn ? 'NA' : trimTin,
       custNm: trimNm,
       custBhfId: updated.custBhfId,
+      custTypeId: updated.custTypeId.trim(),
       adrs: updated.adrs.trim(),
       telNo: updated.telNo.trim(),
       email: updated.email.trim(),

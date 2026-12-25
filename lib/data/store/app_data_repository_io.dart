@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -54,7 +55,7 @@ class SqliteAppDataRepository implements AppDataRepository {
     final db = await factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -249,7 +250,32 @@ class SqliteAppDataRepository implements AppDataRepository {
       'vsdc_result_cd': "TEXT NOT NULL DEFAULT ''",
       'vsdc_result_msg': "TEXT NOT NULL DEFAULT ''",
       'vsdc_result_dt': "TEXT NOT NULL DEFAULT ''",
+      'rcpt_ty_nm': "TEXT NOT NULL DEFAULT ''",
+      'pmt_ty_nm': "TEXT NOT NULL DEFAULT ''",
+      'currency_cd': "TEXT NOT NULL DEFAULT 'RWF'",
+      'currency_nm': "TEXT NOT NULL DEFAULT ''",
+      'currency_symbol': "TEXT NOT NULL DEFAULT 'RWF'",
+      'currency_precision': 'INTEGER NOT NULL DEFAULT 2',
     };
+    const itemColumns = <String, String>{
+      'tax_ty_nm': "TEXT NOT NULL DEFAULT ''",
+      'tax_rt': 'REAL NOT NULL DEFAULT 0',
+    };
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS master_data (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        payload_json TEXT NOT NULL DEFAULT '{}'
+      )
+    ''');
+    await _ensureColumn(
+      db,
+      'customers',
+      'cust_type_id',
+      "TEXT NOT NULL DEFAULT ''",
+    );
+    for (final column in itemColumns.entries) {
+      await _ensureColumn(db, 'sale_items', column.key, column.value);
+    }
     for (final column in saleColumns.entries) {
       await _ensureColumn(db, 'sales', column.key, column.value);
     }
@@ -314,6 +340,20 @@ class SqliteAppDataRepository implements AppDataRepository {
       'vsdc_sync_queue',
       orderBy: 'created_at ASC, id ASC',
     );
+    final masterRows = await db.query('master_data', limit: 1);
+    var masterData = const MasterDataCatalog();
+    if (masterRows.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(_str(masterRows.first['payload_json'], '{}'));
+        if (decoded is Map) {
+          masterData = MasterDataCatalog.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      } catch (_) {
+        masterData = const MasterDataCatalog();
+      }
+    }
     final itemsBySale = <int, List<SaleItem>>{};
     for (final row in itemRows) {
       final invcNo = _int(row['invc_no']);
@@ -328,6 +368,7 @@ class SqliteAppDataRepository implements AppDataRepository {
           _saleFromRow(row, itemsBySale[_int(row['invc_no'])] ?? []),
       ],
       queue: queueRows.map(_queueFromRow).toList(),
+      masterData: masterData,
     );
   }
 
@@ -461,6 +502,18 @@ class SqliteAppDataRepository implements AppDataRepository {
       });
 
   @override
+  Future<void> saveMasterData(MasterDataCatalog catalog) => _enqueue(() async {
+        await _database.insert(
+          'master_data',
+          {
+            'id': 1,
+            'payload_json': jsonEncode(catalog.toJson()),
+          },
+          conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
+        );
+      });
+
+  @override
   Future<void> replaceAll(AppDataSnapshot snapshot) => _enqueue(() async {
         await _database.transaction((txn) async {
           await txn.delete('vsdc_sync_queue');
@@ -469,6 +522,14 @@ class SqliteAppDataRepository implements AppDataRepository {
           await txn.delete('customers');
           await txn.delete('users');
           await txn.delete('device_settings');
+          await txn.delete('master_data');
+          await txn.insert(
+            'master_data',
+            {
+              'id': 1,
+              'payload_json': jsonEncode(snapshot.masterData.toJson()),
+            },
+          );
           await txn.insert(
             'device_settings',
             _settingsToRow(snapshot.settings),
@@ -569,6 +630,7 @@ class SqliteAppDataRepository implements AppDataRepository {
         'cust_tin': customer.custTin,
         'cust_nm': customer.custNm,
         'cust_bhf_id': customer.custBhfId,
+        'cust_type_id': customer.custTypeId,
         'adrs': customer.adrs,
         'tel_no': customer.telNo,
         'email': customer.email,
@@ -580,6 +642,7 @@ class SqliteAppDataRepository implements AppDataRepository {
         custTin: _str(row['cust_tin']),
         custNm: _str(row['cust_nm']),
         custBhfId: _str(row['cust_bhf_id'], '00'),
+        custTypeId: _str(row['cust_type_id']),
         adrs: _str(row['adrs']),
         telNo: _str(row['tel_no']),
         email: _str(row['email']),
@@ -596,7 +659,13 @@ class SqliteAppDataRepository implements AppDataRepository {
         'cust_bhf_id': sale.custBhfId,
         'sales_ty_cd': sale.salesTyCd,
         'rcpt_ty_cd': sale.rcptTyCd,
+        'rcpt_ty_nm': sale.rcptTyNm,
         'pmt_ty_cd': sale.pmtTyCd,
+        'pmt_ty_nm': sale.pmtTyNm,
+        'currency_cd': sale.currencyCd,
+        'currency_nm': sale.currencyNm,
+        'currency_symbol': sale.currencySymbol,
+        'currency_precision': sale.currencyPrecision,
         'sales_stts_cd': sale.salesSttsCd,
         'sales_dt': sale.salesDt,
         'cfm_dt': sale.cfmDt,
@@ -640,7 +709,15 @@ class SqliteAppDataRepository implements AppDataRepository {
         custBhfId: _str(row['cust_bhf_id'], '00'),
         salesTyCd: _str(row['sales_ty_cd'], 'N'),
         rcptTyCd: _str(row['rcpt_ty_cd'], 'S'),
+        rcptTyNm: _str(row['rcpt_ty_nm']),
         pmtTyCd: _str(row['pmt_ty_cd'], '01'),
+        pmtTyNm: _str(row['pmt_ty_nm']),
+        currencyCd: _str(row['currency_cd'], 'RWF'),
+        currencyNm: _str(row['currency_nm']),
+        currencySymbol: _str(row['currency_symbol'], 'RWF'),
+        currencyPrecision: row.containsKey('currency_precision')
+            ? _int(row['currency_precision'])
+            : 2,
         salesSttsCd: _str(row['sales_stts_cd'], '01'),
         salesDt: _str(row['sales_dt']),
         cfmDt: _str(row['cfm_dt']),
@@ -715,6 +792,8 @@ class SqliteAppDataRepository implements AppDataRepository {
         'dc_rt': item.dcRt,
         'dc_amt': item.dcAmt,
         'tax_ty_cd': item.taxTyCd,
+        'tax_ty_nm': item.taxTyNm,
+        'tax_rt': item.taxRt,
         'tt_cat_cd': item.ttCatCd,
         'taxbl_amt': item.taxblAmt,
         'tax_amt': item.taxAmt,
@@ -736,6 +815,8 @@ class SqliteAppDataRepository implements AppDataRepository {
         dcRt: _double(row['dc_rt']),
         dcAmt: _double(row['dc_amt']),
         taxTyCd: _str(row['tax_ty_cd'], 'B'),
+        taxTyNm: _str(row['tax_ty_nm']),
+        taxRt: _double(row['tax_rt']),
         ttCatCd: _str(row['tt_cat_cd']),
         taxblAmt: _double(row['taxbl_amt']),
         taxAmt: _double(row['tax_amt']),

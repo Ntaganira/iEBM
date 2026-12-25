@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/tax_engine.dart';
+import '../../data/app_store.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
@@ -17,7 +18,56 @@ import '../invoices/invoice_share_dialog.dart';
 import '../pos/product_price_dialog.dart';
 import 'sale_status_badge.dart';
 
-const _paymentTypes = ['01', '02', '03', '04', '05'];
+String _rateText(double rate) {
+  final rounded = rate.roundToDouble();
+  return (rate - rounded).abs() < 0.0001
+      ? rounded.toInt().toString()
+      : rate.toStringAsFixed(2);
+}
+
+String _money(
+  num value,
+  Currency currency, {
+  bool withCurrency = true,
+}) =>
+    formatMoney(
+      value,
+      withCurrency: withCurrency,
+      currencySymbol: currency.symbol,
+      decimalDigits: currency.decimalPrecision,
+    );
+
+String _saleMoney(Sale sale, num value, {bool withCurrency = true}) =>
+    formatMoney(
+      value,
+      withCurrency: withCurrency,
+      currencySymbol: sale.effectiveCurrencySymbol,
+      decimalDigits: sale.effectiveCurrencyPrecision,
+    );
+
+String _taxLabel(AppStore store, String code) {
+  final category = store.taxCategoryByCode(code);
+  if (category == null) return taxTypeLabel(code);
+  return '${category.taxCode} · ${category.name} (${_rateText(category.taxRate)}%)';
+}
+
+String _saleTaxLabel(SaleItem item) => item.taxTyNm.trim().isEmpty
+    ? taxTypeLabel(item.taxTyCd)
+    : '${TaxEngine.normalizeTaxType(item.taxTyCd)} · ${item.taxTyNm.trim()}';
+
+String _defaultPaymentCode(AppStore store) {
+  final methods = store.activePaymentMethods;
+  for (final method in methods) {
+    if (method.code == '01') return method.code;
+  }
+  return methods.isEmpty ? '01' : methods.first.code;
+}
+
+String _paymentLabel(AppStore store, Sale sale) {
+  if (sale.pmtTyNm.trim().isNotEmpty) return sale.pmtTyNm.trim();
+  return store.paymentMethodByCode(sale.pmtTyCd)?.name ??
+      paymentTypeLabel(sale.pmtTyCd);
+}
 
 const _thStyle = TextStyle(
   fontSize: 10,
@@ -60,13 +110,17 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
   String? _custNo;
   String _itemCd = '';
   String _pmtTyCd = '01';
+  String _initialPmtTyCd = '01';
   String? _error;
   bool _initialised = false;
   bool _typing = false;
   bool _closing = false;
 
   bool get _hasUnsavedChanges =>
-      _drafts.isNotEmpty || _custNo != null || _pmtTyCd != '01' || _typing;
+      _drafts.isNotEmpty ||
+      _custNo != null ||
+      _pmtTyCd != _initialPmtTyCd ||
+      _typing;
 
   @override
   void initState() {
@@ -90,6 +144,8 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
     _initialised = true;
     final store = StoreScope.of(context);
     if (store.items.isNotEmpty) _itemCd = store.items.first.itemCd;
+    _pmtTyCd = _defaultPaymentCode(store);
+    _initialPmtTyCd = _pmtTyCd;
   }
 
   @override
@@ -207,10 +263,18 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
       setState(() => _error = 'Select a customer for this invoice.');
       return;
     }
+    final activeMethods = store.activePaymentMethods;
+    final paymentCode = activeMethods.any((method) => method.code == _pmtTyCd)
+        ? _pmtTyCd
+        : (activeMethods.isEmpty ? '' : activeMethods.first.code);
+    if (paymentCode.isEmpty) {
+      setState(() => _error = 'Enable a payment method in POS Configuration.');
+      return;
+    }
     final sale = store.createSale(
       customer: customer,
       drafts: List<SaleDraft>.of(_drafts),
-      pmtTyCd: _pmtTyCd,
+      pmtTyCd: paymentCode,
       remark: _remarkController.text.trim(),
     );
     _closing = true;
@@ -218,6 +282,8 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
   }
 
   Widget _cartLine(int index) {
+    final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
     final draft = _drafts[index];
     final line = draft.line;
     return Container(
@@ -245,7 +311,7 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${draft.item.itemCd} · ${taxTypeLabel(draft.item.taxTyCd)}',
+                  '${draft.item.itemCd} · ${_taxLabel(store, draft.item.taxTyCd)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11, color: AppColors.muted),
@@ -278,10 +344,8 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  formatMoney(
-                                    draft.price,
-                                    withCurrency: false,
-                                  ),
+                                  _money(draft.price, currency,
+                                      withCurrency: false),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 13),
@@ -300,14 +364,14 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                     ),
                   )
                 : Text(
-                    formatMoney(draft.price, withCurrency: false),
+                    _money(draft.price, currency, withCurrency: false),
                     style: const TextStyle(fontSize: 13),
                   ),
           ),
           Expanded(
             flex: 2,
             child: Text(
-              formatMoney(line.totAmt, withCurrency: false),
+              _money(line.totAmt, currency, withCurrency: false),
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ),
@@ -345,6 +409,15 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
     final itemValue = store.items.any((i) => i.itemCd == _itemCd)
         ? _itemCd
         : (store.items.isEmpty ? '' : store.items.first.itemCd);
+    final paymentMethods = store.activePaymentMethods;
+    final paymentValue = paymentMethods.any((method) => method.code == _pmtTyCd)
+        ? _pmtTyCd
+        : (paymentMethods.isEmpty ? '' : paymentMethods.first.code);
+    final currency = store.defaultCurrency;
+    final standardTax = store.taxCategoryByCode('B');
+    final vatLabel = standardTax == null
+        ? 'VAT'
+        : 'VAT (${_rateText(standardTax.taxRate)}%)';
 
     return PopScope(
       canPop: !_hasUnsavedChanges && !_closing,
@@ -390,13 +463,26 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                           LabeledField(
                             label: 'Payment Type',
                             child: AppDropdown<String>(
-                              value: _pmtTyCd,
+                              key: const ValueKey('new-sale-payment-type'),
+                              value: paymentValue,
                               items: dropdownOptions([
-                                for (final code in _paymentTypes)
-                                  (value: code, label: paymentTypeLabel(code)),
+                                if (paymentMethods.isEmpty)
+                                  (
+                                    value: '',
+                                    label: 'No active payment methods',
+                                  )
+                                else
+                                  for (final method in paymentMethods)
+                                    (
+                                      value: method.code,
+                                      label: method.name,
+                                    ),
                               ]),
-                              onChanged: (value) =>
-                                  setState(() => _pmtTyCd = value ?? '01'),
+                              onChanged: paymentMethods.isEmpty
+                                  ? (_) {}
+                                  : (value) => setState(
+                                        () => _pmtTyCd = value ?? paymentValue,
+                                      ),
                             ),
                           ),
                         ],
@@ -416,7 +502,7 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                                   (
                                     value: item.itemCd,
                                     label:
-                                        '${item.itemNm} · ${formatMoney(item.dftPrc)} · stock ${formatQty(item.stock)}',
+                                        '${item.itemNm} · ${_money(item.dftPrc, currency)} · stock ${formatQty(item.stock)}',
                                   ),
                               ]),
                               onChanged: (value) =>
@@ -488,17 +574,20 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                         items: [
                           (
                             label: 'Taxable',
-                            value: formatMoney(summary.totTaxblAmt - summary.totTaxAmt),
+                            value: _money(
+                              summary.totTaxblAmt - summary.totTaxAmt,
+                              currency,
+                            ),
                             emphasize: false,
                           ),
                           (
-                            label: 'VAT (18%)',
-                            value: formatMoney(summary.totTaxAmt),
+                            label: vatLabel,
+                            value: _money(summary.totTaxAmt, currency),
                             emphasize: false,
                           ),
                           (
                             label: 'Total',
-                            value: formatMoney(summary.totAmt),
+                            value: _money(summary.totAmt, currency),
                             emphasize: true,
                           ),
                         ],
@@ -530,7 +619,9 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                     child: const Text('Cancel'),
                   ),
                   FilledButton.icon(
-                    onPressed: _drafts.isEmpty ? null : _create,
+                    onPressed: _drafts.isEmpty || paymentMethods.isEmpty
+                        ? null
+                        : _create,
                     icon: const Icon(Icons.check_rounded, size: 18),
                     label: const Text('Create Invoice'),
                   ),
@@ -680,7 +771,7 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Billed ${formatQty(line.qty)} × ${formatMoney(line.prc)} · ${taxTypeLabel(line.taxTyCd)}',
+                                      'Billed ${formatQty(line.qty)} × ${_saleMoney(sale, line.prc)} · ${_saleTaxLabel(line)}',
                                       style: const TextStyle(
                                         fontSize: 11.5,
                                         color: AppColors.muted,
@@ -716,12 +807,18 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
                         items: [
                           (
                             label: 'Credit VAT',
-                            value: formatMoney(TaxEngine.round2(previewVat)),
+                            value: _saleMoney(
+                              sale,
+                              TaxEngine.round2(previewVat),
+                            ),
                             emphasize: false,
                           ),
                           (
                             label: 'Credit Total',
-                            value: formatMoney(TaxEngine.round2(previewTotal)),
+                            value: _saleMoney(
+                              sale,
+                              TaxEngine.round2(previewTotal),
+                            ),
                             emphasize: true,
                           ),
                         ],
@@ -888,7 +985,7 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
         for (final item in sale.items)
           [
             sale.invcNo,
-            sale.rcptTyCd,
+            sale.receiptTypeDisplay,
             sale.orgInvcNo,
             sale.custNm,
             sale.custTin,
@@ -896,7 +993,7 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
             item.itemNm,
             item.qty,
             item.prc,
-            item.taxTyCd,
+            _saleTaxLabel(item),
             TaxEngine.round2(item.taxblAmt - item.taxAmt),
             item.taxAmt,
             item.totAmt,
@@ -925,7 +1022,7 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
               DialogHeader(
                 icon: Icons.description_outlined,
                 title: 'Invoice #${sale.invcNo}',
-                subtitle: '${receiptTypeLabel(sale.rcptTyCd)} · ${sale.custNm}',
+                subtitle: '${sale.receiptTypeDisplay} · ${sale.custNm}',
                 onClose: () => Navigator.of(context).pop(),
               ),
               const SizedBox(height: 14),
@@ -1031,9 +1128,20 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                         spacing: 16,
                         runSpacing: 14,
                         children: [
-                          InfoTile(label: 'Receipt Type', value: receiptTypeLabel(sale.rcptTyCd)),
+                          InfoTile(
+                            label: 'Receipt Type',
+                            value: sale.receiptTypeDisplay,
+                          ),
                           InfoTile(label: 'Customer TIN', value: sale.custTin),
-                          InfoTile(label: 'Payment Type', value: paymentTypeLabel(sale.pmtTyCd)),
+                          InfoTile(
+                            label: 'Payment Type',
+                            value: _paymentLabel(store, sale),
+                          ),
+                          InfoTile(
+                            label: 'Currency',
+                            value:
+                                '${sale.effectiveCurrencyCode} · ${sale.effectiveCurrencyName}',
+                          ),
                           InfoTile(label: 'Sales Date', value: formatStamp(sale.salesDt)),
                           InfoTile(label: 'Registered', value: formatStamp(sale.regDt, time: true)),
                           if (sale.orgInvcNo > 0)
@@ -1102,14 +1210,17 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                                   appCell(item.itemNm, bold: true),
                                   appCell(item.itemCd),
                                   appCell(formatQty(item.qty)),
-                                  appCell(formatMoney(item.prc, withCurrency: false)),
+                                  appCell(_saleMoney(sale, item.prc)),
                                   appCell(item.taxTyCd),
                                   appCell(
-                                    formatMoney(item.taxblAmt - item.taxAmt, withCurrency: false),
+                                    _saleMoney(
+                                      sale,
+                                      item.taxblAmt - item.taxAmt,
+                                    ),
                                   ),
-                                  appCell(formatMoney(item.taxAmt, withCurrency: false)),
+                                  appCell(_saleMoney(sale, item.taxAmt)),
                                   appCell(
-                                    formatMoney(item.totAmt, withCurrency: false),
+                                    _saleMoney(sale, item.totAmt),
                                     bold: true,
                                   ),
                                 ],
@@ -1122,17 +1233,20 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                         items: [
                           (
                             label: 'Taxable',
-                            value: formatMoney(sale.totTaxblAmt - sale.totTaxAmt),
+                            value: _saleMoney(
+                              sale,
+                              sale.totTaxblAmt - sale.totTaxAmt,
+                            ),
                             emphasize: false,
                           ),
                           (
                             label: 'VAT',
-                            value: formatMoney(sale.totTaxAmt),
+                            value: _saleMoney(sale, sale.totTaxAmt),
                             emphasize: false,
                           ),
                           (
                             label: 'Total',
-                            value: formatMoney(sale.totAmt),
+                            value: _saleMoney(sale, sale.totAmt),
                             emphasize: true,
                           ),
                         ],
@@ -1184,6 +1298,7 @@ class ModifySaleDialog extends StatefulWidget {
 class _ModifySaleDialogState extends State<ModifySaleDialog> {
   final TextEditingController _remarkController = TextEditingController();
   final List<Customer> _customerOptions = [];
+  final List<PaymentMethod> _paymentOptions = [];
   String _custNo = '';
   String _pmtTyCd = '01';
   String? _error;
@@ -1208,7 +1323,23 @@ class _ModifySaleDialogState extends State<ModifySaleDialog> {
     _custNo = _customerOptions
         .firstWhere((c) => c.custTin == sale.custTin && c.custNm == sale.custNm)
         .custNo;
-    _pmtTyCd = _paymentTypes.contains(sale.pmtTyCd) ? sale.pmtTyCd : '01';
+    _paymentOptions.addAll(store.activePaymentMethods);
+    if (sale.pmtTyCd.trim().isNotEmpty &&
+        !_paymentOptions.any((method) => method.code == sale.pmtTyCd)) {
+      final current = store.paymentMethodByCode(sale.pmtTyCd);
+      _paymentOptions.add(
+        current ??
+            PaymentMethod(
+              id: '__sale_${sale.invcNo}',
+              name: _paymentLabel(store, sale),
+              code: sale.pmtTyCd,
+              isActive: false,
+            ),
+      );
+    }
+    _pmtTyCd = _paymentOptions.any((method) => method.code == sale.pmtTyCd)
+        ? sale.pmtTyCd
+        : (_paymentOptions.isEmpty ? '' : _paymentOptions.first.code);
     _remarkController.text = sale.remark;
   }
 
@@ -1309,13 +1440,28 @@ class _ModifySaleDialogState extends State<ModifySaleDialog> {
                       LabeledField(
                         label: 'Payment Type',
                         child: AppDropdown<String>(
+                          key: const ValueKey('modify-sale-payment-type'),
                           value: _pmtTyCd,
                           items: dropdownOptions([
-                            for (final code in _paymentTypes)
-                              (value: code, label: paymentTypeLabel(code)),
+                            if (_paymentOptions.isEmpty)
+                              (
+                                value: '',
+                                label: 'No payment methods available',
+                              )
+                            else
+                              for (final method in _paymentOptions)
+                                (
+                                  value: method.code,
+                                  label: method.isActive
+                                      ? method.name
+                                      : '${method.name} (inactive)',
+                                ),
                           ]),
-                          onChanged: (value) =>
-                              setState(() => _pmtTyCd = value ?? '01'),
+                          onChanged: _paymentOptions.isEmpty
+                              ? (_) {}
+                              : (value) => setState(
+                                    () => _pmtTyCd = value ?? _pmtTyCd,
+                                  ),
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -1375,6 +1521,19 @@ class ZReportDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
+    String paymentName(String code) {
+      final method = store.paymentMethodByCode(code);
+      if (method != null) return method.name;
+      for (final sale in sales) {
+        if (sale.pmtTyCd == code && sale.pmtTyNm.trim().isNotEmpty) {
+          return sale.pmtTyNm.trim();
+        }
+      }
+      return paymentTypeLabel(code);
+    }
+
     final nonCredit =
         sales.where((s) => !s.isCreditNote && s.salesSttsCd != '04').toList();
     final credit = sales.where((s) => s.isCreditNote).toList();
@@ -1435,12 +1594,27 @@ class ZReportDialog extends StatelessWidget {
                       const SizedBox(height: 14),
                       SummaryStrip(
                         items: [
-                          (label: 'Taxable sales', value: formatMoney(taxable), emphasize: false),
-                          (label: 'VAT collected', value: formatMoney(vat), emphasize: false),
-                          (label: 'Credit notes', value: formatMoney(creditTotal), emphasize: false),
+                          (
+                            label: 'Taxable sales',
+                            value: _money(taxable, currency),
+                            emphasize: false,
+                          ),
+                          (
+                            label: 'VAT collected',
+                            value: _money(vat, currency),
+                            emphasize: false,
+                          ),
+                          (
+                            label: 'Credit notes',
+                            value: _money(creditTotal, currency),
+                            emphasize: false,
+                          ),
                           (
                             label: 'Net sales',
-                            value: formatMoney(TaxEngine.round2(gross - creditTotal)),
+                            value: _money(
+                              TaxEngine.round2(gross - creditTotal),
+                              currency,
+                            ),
                             emphasize: true,
                           ),
                         ],
@@ -1469,7 +1643,7 @@ class ZReportDialog extends StatelessWidget {
                             for (final entry in paymentTotals.entries)
                               PillBadge(
                                 label:
-                                    '${paymentTypeLabel(entry.key)} · ${formatMoney(entry.value)}',
+                                    '${paymentName(entry.key)} · ${_money(entry.value, currency)}',
                                 tone: PillTone.info,
                                 dense: true,
                               ),

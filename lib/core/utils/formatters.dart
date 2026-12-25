@@ -1,12 +1,28 @@
-import 'package:intl/intl.dart';
+﻿import 'package:intl/intl.dart';
 
-final NumberFormat _moneyFormat = NumberFormat('#,##0.00', 'en_US');
+final Map<int, NumberFormat> _moneyFormats = {};
+
+NumberFormat _moneyFormatFor(int digits) => _moneyFormats.putIfAbsent(
+      digits,
+      () => NumberFormat(
+        digits <= 0 ? '#,##0' : '#,##0.${'0' * digits}',
+        'en_US',
+      ),
+    );
 final NumberFormat _intFormat = NumberFormat('#,##0', 'en_US');
 
-/// Formats an amount in Rwandan Francs: `RWF 8,583.69`.
-String formatMoney(num value, {bool withCurrency = true}) {
-  final text = _moneyFormat.format(value);
-  return withCurrency ? 'RWF $text' : text;
+/// Formats an amount in the selected currency. Defaults to Rwandan Francs.
+String formatMoney(
+  num value, {
+  bool withCurrency = true,
+  String currencySymbol = 'RWF',
+  int decimalDigits = 2,
+}) {
+  final digits = decimalDigits.clamp(0, 6);
+  final text = _moneyFormatFor(digits).format(value);
+  return withCurrency && currencySymbol.trim().isNotEmpty
+      ? '${currencySymbol.trim()} $text'
+      : text;
 }
 
 String formatNumber(num value) => _intFormat.format(value);

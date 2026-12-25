@@ -22,6 +22,7 @@ class PrefsAppDataRepository implements AppDataRepository {
   static const _kCustomers = 'iebm.customers';
   static const _kSales = 'iebm.sales';
   static const _kQueue = 'iebm.vsdcQueue';
+  static const _kMasterData = 'iebm.masterData.v1';
 
   final SharedPreferences _prefs;
   DeviceSettings? _settings;
@@ -29,6 +30,7 @@ class PrefsAppDataRepository implements AppDataRepository {
   List<Customer> _customers = [];
   List<Sale> _sales = [];
   List<VsdcQueueEntry> _queue = [];
+  MasterDataCatalog _masterData = const MasterDataCatalog();
   Future<void> _tail = Future<void>.value();
 
   @override
@@ -50,6 +52,8 @@ class PrefsAppDataRepository implements AppDataRepository {
     _customers = _readList(_kCustomers, Customer.fromJson) ?? [];
     _sales = _readList(_kSales, Sale.fromJson) ?? [];
     _queue = _readList(_kQueue, VsdcQueueEntry.fromJson) ?? [];
+    _masterData = _readMap(_kMasterData, MasterDataCatalog.fromJson) ??
+        const MasterDataCatalog();
   }
 
   T? _readMap<T>(String key, T Function(Map<String, dynamic>) fromJson) {
@@ -99,6 +103,7 @@ class PrefsAppDataRepository implements AppDataRepository {
       queue: _queue
           .map((entry) => VsdcQueueEntry.fromJson(entry.toJson()))
           .toList(),
+      masterData: MasterDataCatalog.fromJson(_masterData.toJson()),
     );
   }
 
@@ -137,6 +142,10 @@ class PrefsAppDataRepository implements AppDataRepository {
       _kQueue,
       jsonEncode(_queue.map((entry) => entry.toJson()).toList()),
     );
+  }
+
+  Future<void> _persistMasterData() async {
+    await _prefs.setString(_kMasterData, jsonEncode(_masterData.toJson()));
   }
 
   @override
@@ -242,6 +251,12 @@ class PrefsAppDataRepository implements AppDataRepository {
       });
 
   @override
+  Future<void> saveMasterData(MasterDataCatalog catalog) => _enqueue(() async {
+        _masterData = MasterDataCatalog.fromJson(catalog.toJson());
+        await _persistMasterData();
+      });
+
+  @override
   Future<void> replaceAll(AppDataSnapshot snapshot) => _enqueue(() async {
         _settings = DeviceSettings.fromJson(snapshot.settings.toJson());
         _users = snapshot.users.map(_securedUser).toList();
@@ -255,11 +270,13 @@ class PrefsAppDataRepository implements AppDataRepository {
             .map((entry) => VsdcQueueEntry.fromJson(entry.toJson()))
             .where((entry) => saleIds.contains(entry.invcNo))
             .toList();
+        _masterData = MasterDataCatalog.fromJson(snapshot.masterData.toJson());
         await _persistSettings();
         await _persistUsers();
         await _persistCustomers();
         await _persistSales();
         await _persistQueue();
+        await _persistMasterData();
       });
 
   @override

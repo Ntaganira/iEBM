@@ -7,6 +7,7 @@ class AppDataSnapshot {
     required this.customers,
     required this.sales,
     this.queue = const [],
+    this.masterData = const MasterDataCatalog(),
   });
 
   final DeviceSettings settings;
@@ -14,6 +15,7 @@ class AppDataSnapshot {
   final List<Customer> customers;
   final List<Sale> sales;
   final List<VsdcQueueEntry> queue;
+  final MasterDataCatalog masterData;
 }
 
 abstract class AppDataRepository {
@@ -40,6 +42,8 @@ abstract class AppDataRepository {
   Future<void> saveVsdcQueueEntry(VsdcQueueEntry entry);
 
   Future<void> deleteVsdcQueueEntry(int id);
+
+  Future<void> saveMasterData(MasterDataCatalog catalog);
 
   Future<void> replaceAll(AppDataSnapshot snapshot);
 

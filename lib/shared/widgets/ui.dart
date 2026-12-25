@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -443,9 +445,91 @@ class AppDropdown<T> extends StatelessWidget {
           ),
           items: items,
           onChanged: onChanged,
-          hint: hint == null ? null : Text(hint!),
+          hint: hint == null
+              ? null
+              : Text(
+                  hint!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
         ),
       ),
+    );
+  }
+}
+
+class AppFilterSelect<T> extends StatelessWidget {
+  const AppFilterSelect({
+    super.key,
+    required this.allLabel,
+    required this.isAll,
+    required this.onAll,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.hint,
+    this.dropdownKey,
+    this.allKey,
+  });
+
+  final String allLabel;
+  final bool isAll;
+  final VoidCallback onAll;
+  final T? value;
+  final List<DropdownMenuItem<T?>> items;
+  final ValueChanged<T?> onChanged;
+  final String? hint;
+  final Key? dropdownKey;
+  final Key? allKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Material(
+          key: allKey,
+          color: isAll ? AppColors.navy : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+            side: BorderSide(
+              color: isAll ? AppColors.navy : AppColors.border,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onAll,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 11,
+                vertical: 8,
+              ),
+              child: Text(
+                allLabel,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: isAll ? Colors.white : AppColors.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: AppDropdown<T?>(
+            key: dropdownKey,
+            value: value,
+            items: items,
+            onChanged: onChanged,
+            hint: hint,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -834,10 +918,195 @@ class InlineMessage extends StatelessWidget {
   }
 }
 
-void showAppSnack(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+OverlayEntry? _activeAppSnack;
+
+void _dismissActiveAppSnack() {
+  final entry = _activeAppSnack;
+  _activeAppSnack = null;
+  if (entry != null && entry.mounted) entry.remove();
+}
+
+void showAppSnack(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+  SnackBarAction? action,
+}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+    return;
+  }
+  _dismissActiveAppSnack();
+  late final OverlayEntry entry;
+  void dismiss() {
+    if (identical(_activeAppSnack, entry)) _activeAppSnack = null;
+    if (entry.mounted) entry.remove();
+  }
+
+  entry = OverlayEntry(
+    builder: (_) => _AppSnackToast(
+      message: message,
+      isError: isError,
+      action: action,
+      onDismiss: dismiss,
+    ),
+  );
+  _activeAppSnack = entry;
+  overlay.insert(entry);
+}
+
+class _AppSnackToast extends StatefulWidget {
+  const _AppSnackToast({
+    required this.message,
+    required this.isError,
+    required this.action,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final bool isError;
+  final SnackBarAction? action;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_AppSnackToast> createState() => _AppSnackToastState();
+}
+
+class _AppSnackToastState extends State<_AppSnackToast>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _timer;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..forward();
+    _timer = Timer(const Duration(seconds: 4), _dismiss);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _dismiss() async {
+    if (_closing) return;
+    _closing = true;
+    _timer?.cancel();
+    if (!mounted) return;
+    await _controller.reverse();
+    if (mounted) widget.onDismiss();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final maxWidth = media.size.width < 420 ? media.size.width - 32 : 380.0;
+    final action = widget.action;
+    final toast = Material(
+      key: const ValueKey('app-snack-toast'),
+      color: widget.isError ? AppColors.danger : AppColors.navy,
+      elevation: 12,
+      shadowColor: const Color(0x400B295B),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              widget.isError
+                  ? Icons.error_outline_rounded
+                  : Icons.check_circle_outline_rounded,
+              size: 18,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                widget.message,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                ),
+              ),
+            ),
+            if (action != null) ...[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () {
+                  action.onPressed();
+                  unawaited(_dismiss());
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: 0.14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                child: Text(action.label),
+              ),
+            ],
+            IconButton(
+              tooltip: 'Dismiss',
+              onPressed: _dismiss,
+              icon: const Icon(
+                Icons.close_rounded,
+                size: 17,
+                color: Colors.white70,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Positioned(
+      top: media.padding.top + 16,
+      right: 16,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          child: FadeTransition(
+            opacity: _controller,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.12, 0),
+                end: Offset.zero,
+              ).animate(
+                CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+              ),
+              child: toast,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> copyText(

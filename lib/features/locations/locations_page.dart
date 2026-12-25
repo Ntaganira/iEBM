@@ -319,10 +319,14 @@ class LocationEditorDialog extends StatefulWidget {
 
 class _LocationEditorDialogState extends State<LocationEditorDialog> {
   late final TextEditingController _name;
+  late final TextEditingController _code;
+  late final TextEditingController _description;
+  late final TextEditingController _address;
   String _parentId = '';
   late StorageLevel _levelType;
   late String _colorHex;
   late String _colorName;
+  late bool _isActive;
   String? _error;
 
   bool get _isEditing => widget.location != null;
@@ -332,16 +336,23 @@ class _LocationEditorDialogState extends State<LocationEditorDialog> {
     super.initState();
     final source = widget.location;
     _name = TextEditingController(text: source?.name ?? '');
+    _code = TextEditingController(text: source?.code ?? '');
+    _description = TextEditingController(text: source?.description ?? '');
+    _address = TextEditingController(text: source?.address ?? '');
     _parentId = source?.parentId ?? '';
     _levelType = source?.levelType ??
         (_parentId.isEmpty ? StorageLevel.store : StorageLevel.zone);
     _colorHex = source?.colorHex ?? '';
     _colorName = source?.colorName ?? '';
+    _isActive = source?.isActive ?? true;
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _code.dispose();
+    _description.dispose();
+    _address.dispose();
     super.dispose();
   }
 
@@ -371,6 +382,11 @@ class _LocationEditorDialogState extends State<LocationEditorDialog> {
   String _previewColorName(AppStore store) {
     if (_colorHex.trim().isNotEmpty) {
       if (_colorName.trim().isNotEmpty) return _colorName.trim();
+      for (final entry in store.activeProductColors) {
+        if (entry.hexCode.toUpperCase() == _colorHex.trim().toUpperCase()) {
+          return entry.name;
+        }
+      }
       for (final entry in AppStore.locationPalette) {
         if (entry.hex.toUpperCase() == _colorHex.trim().toUpperCase()) {
           return entry.name;
@@ -389,10 +405,14 @@ class _LocationEditorDialogState extends State<LocationEditorDialog> {
       id: id,
       parentId: _parentId.trim().isEmpty ? null : _parentId.trim(),
       name: _name.text.trim(),
+      code: _code.text.trim(),
+      description: _description.text.trim(),
+      address: _address.text.trim(),
       levelType: _levelType,
       colorHex: _colorHex,
       colorName: _colorName,
       sortOrder: widget.location?.sortOrder ?? 0,
+      isActive: _isActive,
     );
     final error = widget.location == null
         ? store.addLocation(location)
@@ -462,6 +482,84 @@ class _LocationEditorDialogState extends State<LocationEditorDialog> {
                             if (_error != null) setState(() => _error = null);
                           },
                         ),
+                      ),
+                      const SizedBox(height: 12),
+                      FormRow(
+                        children: [
+                          LabeledField(
+                            label: 'Location Code',
+                            child: AppInput(
+                              controller: _code,
+                              hint: 'e.g. STR-01',
+                              prefixIcon: Icons.qr_code_2_rounded,
+                              onChanged: (_) {
+                                if (_error != null) {
+                                  setState(() => _error = null);
+                                }
+                              },
+                            ),
+                          ),
+                          LabeledField(
+                            label: 'Availability',
+                            child: Container(
+                              height: 48,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceTint,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _isActive
+                                          ? 'Active for new sales'
+                                          : 'Inactive (hidden from new selections)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.text,
+                                      ),
+                                    ),
+                                  ),
+                                  Switch(
+                                    key: const ValueKey(
+                                      'location-editor-active',
+                                    ),
+                                    value: _isActive,
+                                    onChanged: (value) =>
+                                        setState(() => _isActive = value),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      FormRow(
+                        children: [
+                          LabeledField(
+                            label: 'Description',
+                            child: AppInput(
+                              controller: _description,
+                              hint: 'Optional notes about this location',
+                              maxLines: 2,
+                            ),
+                          ),
+                          LabeledField(
+                            label: 'Address',
+                            child: AppInput(
+                              controller: _address,
+                              hint: 'Optional physical address',
+                              prefixIcon: Icons.location_on_outlined,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 12),
                       FormRow(
@@ -572,14 +670,15 @@ class _LocationEditorDialogState extends State<LocationEditorDialog> {
                                     _error = null;
                                   }),
                                 ),
-                                for (final entry in AppStore.locationPalette)
+                                for (final entry
+                                    in store.activeProductColors)
                                   _ColorOption(
                                     label: entry.name,
-                                    color: parseLocationColor(entry.hex),
+                                    color: parseLocationColor(entry.hexCode),
                                     selected: _colorHex.toUpperCase() ==
-                                        entry.hex.toUpperCase(),
+                                        entry.hexCode.toUpperCase(),
                                     onTap: () => setState(() {
-                                      _colorHex = entry.hex;
+                                      _colorHex = entry.hexCode;
                                       _colorName = entry.name;
                                       _error = null;
                                     }),

@@ -564,7 +564,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
 /// Device configuration: taxpayer identity, branch, device serial and the
 /// configurable VSDC server URL.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.onOpenPosConfig});
+
+  final VoidCallback? onOpenPosConfig;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -799,6 +801,83 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.onOpenPosConfig != null) ...[
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: AppCard(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppColors.navy.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.tune_rounded,
+                            size: 22,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'POS Configuration & Master Data',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                'Manage product categories, locations, colors, units, payment methods, invoice types, currencies, customer types and tax categories in one place.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.muted,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        PillBadge(
+                          label:
+                              '${store.masterData.categories.length + store.storageLocations.length + store.masterData.colors.length + store.masterData.units.length + store.masterData.paymentMethods.length + store.masterData.invoiceTypes.length + store.masterData.currencies.length + store.masterData.customerTypes.length + store.masterData.taxCategories.length} records',
+                          tone: PillTone.info,
+                          dense: true,
+                        ),
+                        FilledButton.icon(
+                          key: const ValueKey('settings-open-pos-config'),
+                          onPressed: widget.onOpenPosConfig,
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: const Text('Configure POS Data'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
             child: AppCard(

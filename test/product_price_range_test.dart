@@ -327,7 +327,7 @@ void main() {
       final raw = await ffi.databaseFactoryFfi.openDatabase(dbPath);
       try {
         final version = await raw.rawQuery('PRAGMA user_version');
-        expect(version.single.values.first, 5);
+        expect(version.single.values.first, 6);
         final columns = await raw.rawQuery('PRAGMA table_info(products)');
         final names =
             columns.map((row) => row['name']?.toString() ?? '').toSet();

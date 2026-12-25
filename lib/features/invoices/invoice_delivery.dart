@@ -5,7 +5,6 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/utils/formatters.dart';
 import 'invoice_document.dart';
 import 'invoice_paper_format.dart';
 import 'invoice_pdf.dart';
@@ -50,9 +49,9 @@ abstract final class InvoiceDelivery {
     final greeting = isWalkIn ? 'Hello' : 'Hello ${doc.customerName}';
     final subject = '${doc.shortTitle} ${doc.reference} from ${doc.companyName}';
     final body =
-        '$greeting,\n\nPlease find attached ${doc.shortTitle.toLowerCase()} ${doc.reference} dated ${doc.issueDateLabel} for ${formatMoney(doc.grandTotal)}.\n\nRegards,\n${doc.companyName}';
+        '$greeting,\n\nPlease find attached ${doc.shortTitle.toLowerCase()} ${doc.reference} dated ${doc.issueDateLabel} for ${doc.formatAmount(doc.grandTotal)}.\n\nRegards,\n${doc.companyName}';
     final whatsappMessage =
-        '$greeting, please find attached ${doc.shortTitle.toLowerCase()} ${doc.reference} dated ${doc.issueDateLabel} for ${formatMoney(doc.grandTotal)} from ${doc.companyName}.';
+        '$greeting, please find attached ${doc.shortTitle.toLowerCase()} ${doc.reference} dated ${doc.issueDateLabel} for ${doc.formatAmount(doc.grandTotal)} from ${doc.companyName}.';
     switch (target) {
       case InvoiceShareTarget.whatsapp:
         return _shareWhatsApp(

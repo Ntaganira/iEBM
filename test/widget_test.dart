@@ -15,6 +15,7 @@ import 'package:iebm/features/locations/locations_page.dart';
 import 'package:iebm/features/pos/pos_page.dart';
 import 'package:iebm/features/scan/scan_search_dialog.dart';
 import 'package:iebm/models/models.dart';
+import 'package:iebm/shared/widgets/ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<Uint8List> _pngBytes({int width = 24, int height = 16}) async {
@@ -54,6 +55,43 @@ void main() {
     expect(find.text('Scanner Gun'), findsOneWidget);
     expect(find.text('Camera / Webcam'), findsOneWidget);
     expect(find.text('Upload Image'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('app messages appear at the top-right corner', (tester) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showAppSnack(context, 'Settings saved.'),
+                child: const Text('Notify'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Notify'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Settings saved.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    final toast = tester.getRect(find.byKey(const ValueKey('app-snack-toast')));
+    expect(toast.top, 16);
+    expect(toast.right, 984);
+    expect(toast.bottom, lessThan(120));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -448,17 +486,21 @@ void main() {
     expect(find.text('Date'), findsNothing);
     expect(find.text('Currency'), findsNothing);
     expect(find.text('Search Products'), findsNothing);
-    expect(find.text('Scan / Search'), findsNothing);
+    expect(find.text('Scan / Search'), findsOneWidget);
     expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is TextField &&
-            widget.decoration?.hintText ==
-                'Search by barcode, code, name or keywords...',
-      ),
-      findsOneWidget,
+    final searchField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText ==
+              'Search by barcode, code, name or keywords...',
     );
+    expect(searchField, findsOneWidget);
+    final scanButton = find.byKey(const ValueKey('pos-scan-search-button'));
+    expect(scanButton, findsOneWidget);
+    final searchRect = tester.getRect(searchField);
+    final scanRect = tester.getRect(scanButton);
+    expect(scanRect.left, greaterThanOrEqualTo(searchRect.right));
+    expect((scanRect.center.dy - searchRect.center.dy).abs(), lessThan(4));
     expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
     expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
     expect(find.text('Kalisimbi'), findsWidgets);
@@ -530,7 +572,8 @@ void main() {
     expect(find.text('All colors'), findsOneWidget);
     expect(find.text('Cooking Oil 1L'), findsOneWidget);
     expect(find.textContaining('Cold Room A'), findsWidgets);
-    expect(find.text('Scan / Search'), findsNothing);
+    expect(find.text('Scan / Search'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pos-scan-search-button')), findsOneWidget);
     expect(find.text('Items Cart (0 items)'), findsOneWidget);
     expect(find.byType(CustomerPickerField), findsOneWidget);
     expect(find.text('Clear Cart'), findsOneWidget);
@@ -645,6 +688,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Stock watch'), findsOneWidget);
     expect(find.text('Recent transactions'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('shell moves the user profile to the top bar and scan actions beside search', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await tester.runAsync(AppStore.bootstrap);
+    expect(store, isNotNull);
+    expect(store!.login('admin', '1234'), isNull);
+
+    await tester.pumpWidget(IebmApp(store: store));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final profile = find.byKey(const ValueKey('topbar-user-profile'));
+    expect(profile, findsOneWidget);
+    final profileRect = tester.getRect(profile);
+    expect(profileRect.top, lessThan(76));
+    expect(profileRect.right, greaterThan(1400));
+
+    final posSearch = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText ==
+              'Search by barcode, code, name or keywords...',
+    );
+    final posScan = find.byKey(const ValueKey('pos-scan-search-button'));
+    expect(posScan, findsOneWidget);
+    expect(
+      tester.getRect(posScan).left,
+      greaterThanOrEqualTo(tester.getRect(posSearch).right),
+    );
+    expect(find.text('Scan / Search'), findsOneWidget);
+
+    await tester.tap(find.text('Item Management'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(profile, findsOneWidget);
+    final itemsScan = find.byKey(const ValueKey('items-scan-search-button'));
+    expect(itemsScan, findsOneWidget);
+    final itemsSearch = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText ==
+              'Search by barcode, code, name, part number or location',
+    );
+    expect(
+      tester.getRect(itemsScan).left,
+      greaterThanOrEqualTo(tester.getRect(itemsSearch).right),
+    );
+    expect(find.text('Scan / Search'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

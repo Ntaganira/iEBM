@@ -18,10 +18,6 @@ final _successBg = PdfColor.fromHex('#E7F6EF');
 final _warning = PdfColor.fromHex('#8A5A12');
 final _warningBg = PdfColor.fromHex('#FEF3DC');
 
-String _money(num value) => formatMoney(value, withCurrency: false);
-
-String _rateFor(String taxCode) => taxCode == 'B' ? '18%' : (taxCode == 'A' || taxCode == 'C' ? '0%' : '-');
-
 String _identityLine(InvoiceDocument doc) {
   final parts = <String>[
     if (doc.companyTin.isNotEmpty) 'TIN ${doc.companyTin}',
@@ -352,10 +348,10 @@ pw.Widget _a4Items(InvoiceDocument doc) {
           vertical: 5,
         ),
         _cell(pw.Text(formatQty(line.quantity), style: _sans(size: 8))),
-        _cell(pw.Text(_money(line.unitPrice), style: _sans(size: 8))),
+        _cell(pw.Text(doc.formatAmount(line.unitPrice, withCurrency: false), style: _sans(size: 8))),
         _cell(
           pw.Text(
-            line.hasDiscount ? _money(line.discountAmount) : '-',
+            line.hasDiscount ? doc.formatAmount(line.discountAmount, withCurrency: false) : '-',
             style: _sans(
               size: 8,
               color: line.hasDiscount ? _warning : _muted,
@@ -363,12 +359,12 @@ pw.Widget _a4Items(InvoiceDocument doc) {
           ),
         ),
         _cell(
-          pw.Text(_money(line.taxableAmount), style: _sans(size: 8)),
+          pw.Text(doc.formatAmount(line.taxableAmount, withCurrency: false), style: _sans(size: 8)),
         ),
-        _cell(pw.Text(_money(line.vatAmount), style: _sans(size: 8))),
+        _cell(pw.Text(doc.formatAmount(line.vatAmount, withCurrency: false), style: _sans(size: 8))),
         _cell(
           pw.Text(
-            _money(line.totalAmount),
+            doc.formatAmount(line.totalAmount, withCurrency: false),
             style: _sans(size: 8.3, bold: true),
           ),
         ),
@@ -442,17 +438,17 @@ pw.Widget _taxBreakdown(InvoiceDocument doc) {
           vertical: 3.5,
         ),
         _cell(
-          pw.Text(_money(bucket.taxableAmount), style: _sans(size: 7.8)),
+          pw.Text(doc.formatAmount(bucket.taxableAmount, withCurrency: false), style: _sans(size: 7.8)),
           align: pw.Alignment.centerRight,
           vertical: 3.5,
         ),
         _cell(
-          pw.Text(_rateFor(bucket.code), style: _sans(size: 7.8)),
+          pw.Text(bucket.rateLabel, style: _sans(size: 7.8)),
           align: pw.Alignment.centerRight,
           vertical: 3.5,
         ),
         _cell(
-          pw.Text(_money(bucket.vatAmount), style: _sans(size: 7.8)),
+          pw.Text(doc.formatAmount(bucket.vatAmount, withCurrency: false), style: _sans(size: 7.8)),
           align: pw.Alignment.centerRight,
           vertical: 3.5,
         ),
@@ -492,7 +488,7 @@ pw.Widget _a4TaxPanel(InvoiceDocument doc) {
       if (doc.hasDiscounts) ...[
         pw.SizedBox(height: 2),
         pw.Text(
-          'Item discounts applied: RWF ${_money(doc.discountsTotal)} (included above).',
+          'Item discounts applied: ${doc.formatAmount(doc.discountsTotal)} (included above).',
           style: _sans(size: 6.8, color: _muted),
         ),
       ],
@@ -544,14 +540,14 @@ pw.Widget _a4Totals(InvoiceDocument doc) {
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
-        _a4TotalRow('Subtotal (excl. VAT)', 'RWF ${_money(doc.subtotalExVat)}'),
+        _a4TotalRow('Subtotal (excl. VAT)', doc.formatAmount(doc.subtotalExVat)),
         if (doc.hasDiscounts)
           _a4TotalRow(
             'Discounts (included)',
-            'RWF ${_money(doc.discountsTotal)}',
+            doc.formatAmount(doc.discountsTotal),
             muted: true,
           ),
-        _a4TotalRow('VAT', 'RWF ${_money(doc.vatTotal)}'),
+        _a4TotalRow('VAT', doc.formatAmount(doc.vatTotal)),
         pw.SizedBox(height: 5),
         pw.Container(height: 0.7, color: _border),
         pw.SizedBox(height: 6),
@@ -575,7 +571,7 @@ pw.Widget _a4Totals(InvoiceDocument doc) {
                 ),
               ),
               pw.Text(
-                'RWF ${_money(doc.grandTotal)}',
+                doc.formatAmount(doc.grandTotal),
                 style: _sans(size: 11.5, bold: true, color: PdfColors.white),
               ),
             ],
@@ -896,20 +892,20 @@ pw.Widget _thermalLines(InvoiceDocument doc, bool narrow) {
             children: [
               pw.Expanded(
                 child: pw.Text(
-                  '${formatQty(line.quantity)} x ${_money(line.unitPrice)}',
+                  '${formatQty(line.quantity)} x ${doc.formatAmount(line.unitPrice, withCurrency: false)}',
                   style: _thermalStyle(size: baseSize),
                 ),
               ),
               pw.SizedBox(width: 4),
               pw.Text(
-                _money(line.totalAmount),
+                doc.formatAmount(line.totalAmount, withCurrency: false),
                 style: _thermalStyle(size: baseSize, bold: true),
               ),
             ],
           ),
           if (line.hasDiscount) ...[
             pw.SizedBox(height: 1),
-            _thermalRow('Discount', '-${_money(line.discountAmount)}', smallSize),
+            _thermalRow('Discount', '-${doc.formatAmount(line.discountAmount, withCurrency: false)}', smallSize),
           ],
           pw.SizedBox(height: 1),
           pw.Row(
@@ -917,14 +913,14 @@ pw.Widget _thermalLines(InvoiceDocument doc, bool narrow) {
             children: [
               pw.Expanded(
                 child: pw.Text(
-                  'Taxable ${_money(line.taxableAmount)}',
+                  'Taxable ${doc.formatAmount(line.taxableAmount, withCurrency: false)}',
                   style: _thermalStyle(size: smallSize),
                 ),
               ),
               pw.SizedBox(width: 4),
               pw.Expanded(
                 child: pw.Text(
-                  'VAT ${_money(line.vatAmount)}',
+                  'VAT ${doc.formatAmount(line.vatAmount, withCurrency: false)}',
                   textAlign: pw.TextAlign.right,
                   style: _thermalStyle(size: smallSize),
                 ),
@@ -965,16 +961,16 @@ pw.Widget _thermalTotals(InvoiceDocument doc, bool narrow) {
     children: [
       _thermalRow(
         'Subtotal (excl. VAT)',
-        'RWF ${_money(doc.subtotalExVat)}',
+        doc.formatAmount(doc.subtotalExVat),
         baseSize,
       ),
       if (doc.hasDiscounts)
         _thermalRow(
           'Discounts (included)',
-          'RWF ${_money(doc.discountsTotal)}',
+          doc.formatAmount(doc.discountsTotal),
           smallSize,
         ),
-      _thermalRow('VAT', 'RWF ${_money(doc.vatTotal)}', baseSize),
+      _thermalRow('VAT', doc.formatAmount(doc.vatTotal), baseSize),
       pw.SizedBox(height: 3),
       pw.Container(height: 1, color: _ink),
       pw.SizedBox(height: 4),
@@ -985,7 +981,7 @@ pw.Widget _thermalTotals(InvoiceDocument doc, bool narrow) {
           pw.SizedBox(width: 4),
           pw.Expanded(
             child: pw.Text(
-              'RWF ${_money(doc.grandTotal)}',
+              doc.formatAmount(doc.grandTotal),
               textAlign: pw.TextAlign.right,
               style: _thermalStyle(size: totalSize, bold: true),
             ),
@@ -1015,14 +1011,14 @@ pw.Widget _thermalTotals(InvoiceDocument doc, bool narrow) {
             children: [
               pw.Expanded(
                 child: pw.Text(
-                  'Taxable ${_money(bucket.taxableAmount)}',
+                  'Taxable ${doc.formatAmount(bucket.taxableAmount, withCurrency: false)}',
                   style: _thermalStyle(size: smallSize),
                 ),
               ),
               pw.SizedBox(width: 4),
               pw.Expanded(
                 child: pw.Text(
-                  'VAT ${_money(bucket.vatAmount)}',
+                  'VAT ${doc.formatAmount(bucket.vatAmount, withCurrency: false)}',
                   textAlign: pw.TextAlign.right,
                   style: _thermalStyle(size: smallSize),
                 ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
 
@@ -80,9 +81,14 @@ class _ProductPriceDialogState extends State<ProductPriceDialog> {
       return;
     }
     if (value < _min || value > _max) {
+      final currency = StoreScope.of(context).defaultCurrency;
+      String money(num amount) => formatMoney(
+            amount,
+            currencySymbol: currency.symbol,
+            decimalDigits: currency.decimalPrecision,
+          );
       setState(() {
-        _error =
-            'Enter a price between ${formatMoney(_min)} and ${formatMoney(_max)}.';
+        _error = 'Enter a price between ${money(_min)} and ${money(_max)}.';
       });
       return;
     }
@@ -91,6 +97,12 @@ class _ProductPriceDialogState extends State<ProductPriceDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final currency = StoreScope.of(context).defaultCurrency;
+    String money(num amount) => formatMoney(
+          amount,
+          currencySymbol: currency.symbol,
+          decimalDigits: currency.decimalPrecision,
+        );
     final defaultPrice = widget.item.dftPrc;
     final showDefault =
         defaultPrice >= _min && defaultPrice <= _max && defaultPrice != _min;
@@ -132,7 +144,7 @@ class _ProductPriceDialogState extends State<ProductPriceDialog> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${formatMoney(_min)} – ${formatMoney(_max)}',
+                      '${money(_min)} – ${money(_max)}',
                       key: const Key('product-price-range'),
                       style: const TextStyle(
                         fontSize: 15,
@@ -150,25 +162,25 @@ class _ProductPriceDialogState extends State<ProductPriceDialog> {
                 children: [
                   ActionChip(
                     key: const Key('price-chip-min'),
-                    label: Text('Min ${formatMoney(_min)}'),
+                    label: Text('Min ${money(_min)}'),
                     onPressed: () => _setPrice(_min),
                   ),
                   if (showDefault)
                     ActionChip(
                       key: const Key('price-chip-default'),
-                      label: Text('Default ${formatMoney(defaultPrice)}'),
+                      label: Text('Default ${money(defaultPrice)}'),
                       onPressed: () => _setPrice(defaultPrice),
                     ),
                   ActionChip(
                     key: const Key('price-chip-max'),
-                    label: Text('Max ${formatMoney(_max)}'),
+                    label: Text('Max ${money(_max)}'),
                     onPressed: () => _setPrice(_max),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
               LabeledField(
-                label: 'Unit Price (RWF)',
+                label: 'Unit Price (${currency.code})',
                 isRequired: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

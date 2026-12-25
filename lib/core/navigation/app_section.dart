@@ -5,6 +5,7 @@ enum AppSection {
   users,
   changePassword,
   settings,
+  posConfig,
   codes,
   items,
   locations,
@@ -23,6 +24,7 @@ extension AppSectionInfo on AppSection {
         AppSection.users => 'User Management',
         AppSection.changePassword => 'Change Password',
         AppSection.settings => 'System Setting',
+        AppSection.posConfig => 'POS Configuration',
         AppSection.codes => 'Currency Management',
         AppSection.items => 'Item Management',
         AppSection.locations => 'Storage Locations',
@@ -47,6 +49,7 @@ extension AppSectionInfo on AppSection {
         AppSection.users ||
         AppSection.changePassword ||
         AppSection.settings ||
+        AppSection.posConfig ||
         AppSection.codes =>
           'Home / Environment',
       };
@@ -55,5 +58,6 @@ extension AppSectionInfo on AppSection {
       this == AppSection.users ||
       this == AppSection.changePassword ||
       this == AppSection.settings ||
+      this == AppSection.posConfig ||
       this == AppSection.codes;
 }

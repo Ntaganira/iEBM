@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/formatters.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
@@ -122,15 +121,7 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
     SnackBarAction? action,
   }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          backgroundColor: isError ? AppColors.danger : AppColors.navy,
-          content: Text(message),
-          action: action,
-        ),
-      );
+    showAppSnack(context, message, isError: isError, action: action);
   }
 
   Future<void> _openOutcome(InvoiceSaveOutcome outcome) async {
@@ -242,7 +233,7 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
         icon: Icons.receipt_long_rounded,
         title: '${doc.shortTitle} Preview',
         subtitle:
-            '${doc.reference} · ${formatMoney(doc.grandTotal)} · ${doc.vsdcStatusLabel}',
+            '${doc.reference} · ${doc.formatAmount(doc.grandTotal)} · ${doc.vsdcStatusLabel}',
         onClose: () => Navigator.of(context).maybePop(),
       ),
     );

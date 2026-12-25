@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -9,7 +7,6 @@ import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../locations/location_common.dart';
-import '../locations/location_picker_dialog.dart';
 import 'item_dialog.dart';
 
 /// Item master: search, list, create, edit and delete EBM items.
@@ -26,22 +23,11 @@ class ItemsPageState extends State<ItemsPage> {
   final TextEditingController _searchController = TextEditingController();
   String? _locationFilterId;
   String? _colorFilterHex;
+  String? _categoryFilterId;
 
   void _setLocationFilter(String? locationId) {
     if (_locationFilterId == locationId) return;
     setState(() => _locationFilterId = locationId);
-  }
-
-  Future<void> _pickLocationFilter() async {
-    final picked = await showDialog<StorageLocation>(
-      context: context,
-      builder: (_) => LocationPickerDialog(
-        selectedId: _locationFilterId,
-        title: 'Filter Items by Storage Location',
-      ),
-    );
-    if (!mounted || picked == null) return;
-    _setLocationFilter(picked.id);
   }
 
   void _setColorFilter(String? hex) {
@@ -96,40 +82,129 @@ class ItemsPageState extends State<ItemsPage> {
     showAppSnack(context, 'Item ${item.itemCd} deleted.');
   }
 
-  Widget _filterChips(AppStore store) {
-    final colors = store.availableLocationColors();
-    final locationLabel = _locationFilterId == null
-        ? 'Choose location...'
-        : store.locationPathLabel(_locationFilterId);
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _ItemFilterChip(
-          label: 'All locations',
-          selected: _locationFilterId == null,
-          onTap: () => _setLocationFilter(null),
-        ),
-        _ItemFilterChip(
-          label: locationLabel,
-          selected: _locationFilterId != null,
-          onTap: () => unawaited(_pickLocationFilter()),
-        ),
-        const SizedBox(width: 2),
-        _ItemFilterChip(
-          label: 'All colors',
-          selected: _colorFilterHex == null,
-          onTap: () => _setColorFilter(null),
-        ),
-        for (final color in colors)
-          _ItemColorChip(
-            label: color.name,
-            color: parseLocationColor(color.hex),
-            selected: _colorFilterHex == color.hex.toUpperCase(),
-            onTap: () => _setColorFilter(color.hex),
+  Widget _filterSelectors(AppStore store) {
+    final locations = [...store.activeLocations]
+      ..sort(
+        (a, b) => store
+            .locationPathLabel(a.id)
+            .toLowerCase()
+            .compareTo(store.locationPathLabel(b.id).toLowerCase()),
+      );
+    final selectedLocationId = _locationFilterId != null &&
+            locations.any((location) => location.id == _locationFilterId)
+        ? _locationFilterId
+        : null;
+    final colors = store.activeProductColors;
+    String? selectedHex;
+    for (final color in colors) {
+      if (color.hexCode.toUpperCase() == _colorFilterHex) {
+        selectedHex = color.hexCode.toUpperCase();
+        break;
+      }
+    }
+    final categories = store.activeProductCategories;
+    final selectedCategoryId = _categoryFilterId != null &&
+            categories.any((category) => category.id == _categoryFilterId)
+        ? _categoryFilterId
+        : null;
+    final categoryFilter = AppFilterSelect<String>(
+      allLabel: 'All categories',
+      isAll: _categoryFilterId == null,
+      onAll: () => setState(() => _categoryFilterId = null),
+      value: selectedCategoryId,
+      hint: 'Choose category...',
+      dropdownKey: const ValueKey('items-category-filter'),
+      allKey: const ValueKey('items-category-all'),
+      items: [
+        for (final category in categories)
+          DropdownMenuItem<String?>(
+            value: category.id,
+            child: Text(
+              category.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
       ],
+      onChanged: (value) => setState(() => _categoryFilterId = value),
+    );
+    final locationFilter = AppFilterSelect<String>(
+      allLabel: 'All locations',
+      isAll: _locationFilterId == null,
+      onAll: () => _setLocationFilter(null),
+      value: selectedLocationId,
+      hint: 'Choose location...',
+      dropdownKey: const ValueKey('items-location-filter'),
+      allKey: const ValueKey('items-location-all'),
+      items: [
+        for (final location in locations)
+          DropdownMenuItem<String?>(
+            value: location.id,
+            child: Text(
+              store.locationPathLabel(location.id),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (value) => _setLocationFilter(value),
+    );
+    final colorFilter = AppFilterSelect<String>(
+      allLabel: 'All colors',
+      isAll: _colorFilterHex == null,
+      onAll: () => _setColorFilter(null),
+      value: selectedHex,
+      hint: 'Choose Color...',
+      dropdownKey: const ValueKey('items-color-filter'),
+      allKey: const ValueKey('items-color-all'),
+      items: [
+        for (final color in colors)
+          DropdownMenuItem<String?>(
+            value: color.hexCode.toUpperCase(),
+            child: Row(
+              children: [
+                LocationColorDot(
+                  color: parseLocationColor(color.hexCode),
+                  size: 9,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    color.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      onChanged: (value) => _setColorFilter(value),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              categoryFilter,
+              const SizedBox(height: 8),
+              locationFilter,
+              const SizedBox(height: 8),
+              colorFilter,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(flex: 2, child: categoryFilter),
+            const SizedBox(width: 10),
+            Expanded(flex: 3, child: locationFilter),
+            const SizedBox(width: 10),
+            Expanded(flex: 2, child: colorFilter),
+          ],
+        );
+      },
     );
   }
 
@@ -255,6 +330,9 @@ class ItemsPageState extends State<ItemsPage> {
     final compact = MediaQuery.sizeOf(context).width < 700;
     final needle = _searchController.text.trim().toLowerCase();
     final filtered = store.items.where((item) {
+      if (_categoryFilterId != null && item.categoryId != _categoryFilterId) {
+        return false;
+      }
       if (_locationFilterId != null &&
           !store.itemMatchesLocationFilter(item.itemCd, _locationFilterId)) {
         return false;
@@ -267,6 +345,10 @@ class ItemsPageState extends State<ItemsPage> {
       final direct = item.itemCd.toLowerCase().contains(needle) ||
           item.itemNm.toLowerCase().contains(needle) ||
           item.itemClsCd.toLowerCase().contains(needle) ||
+          store
+              .productCategoryLabel(item.categoryId)
+              .toLowerCase()
+              .contains(needle) ||
           item.bcd.toLowerCase().contains(needle) ||
           item.partNo.toLowerCase().contains(needle) ||
           item.batchNo.toLowerCase().contains(needle) ||
@@ -293,20 +375,31 @@ class ItemsPageState extends State<ItemsPage> {
                         hint:
                             'Search by barcode, code, name, part number or location',
                         prefixIcon: Icons.search_rounded,
-                        suffix: widget.onScan == null
-                            ? null
-                            : IconButton(
-                                tooltip: 'Scan barcode or label',
-                                onPressed: widget.onScan,
-                                icon: const Icon(
-                                  Icons.qr_code_scanner_rounded,
-                                  size: 19,
-                                  color: AppColors.navy,
-                                ),
-                              ),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
+                    if (widget.onScan != null) ...[
+                      SizedBox(width: compact ? 8 : 10),
+                      Tooltip(
+                        message: 'Scan barcode or label',
+                        child: FilledButton.icon(
+                          key: const ValueKey('items-scan-search-button'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 12 : 16,
+                              vertical: 12,
+                            ),
+                          ),
+                          onPressed: widget.onScan,
+                          icon: const Icon(
+                            Icons.qr_code_scanner_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('Scan / Search'),
+                        ),
+                      ),
+                    ],
                     if (!compact) ...[
                       const SizedBox(width: 12),
                       PillBadge(
@@ -318,7 +411,7 @@ class ItemsPageState extends State<ItemsPage> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                _filterChips(store),
+                _filterSelectors(store),
               ],
             ),
           ),
@@ -334,14 +427,15 @@ class ItemsPageState extends State<ItemsPage> {
                         'Adjust the search, location or color filter, or add a new item to the master.',
                   )
                 : AppTable(
-                    minWidth: 1360,
+                    minWidth: 1460,
                     columns: const [
                       AppTableColumn('Code', flex: 1.2),
                       AppTableColumn('Item', flex: 2.4),
+                      AppTableColumn('Category', flex: 1.2),
                       AppTableColumn('Class', flex: 1.2),
                       AppTableColumn('Location', flex: 1.8),
-                      AppTableColumn('Tax Type', flex: 1.1),
-                      AppTableColumn('Units', flex: 1.1),
+                      AppTableColumn('Tax Type', flex: 1.2),
+                      AppTableColumn('Units', flex: 1.0),
                       AppTableColumn('Price', flex: 1.1, numeric: true),
                       AppTableColumn('RRP', flex: 1.1, numeric: true),
                       AppTableColumn('Stock', flex: 0.9, numeric: true),
@@ -354,12 +448,38 @@ class ItemsPageState extends State<ItemsPage> {
                           cells: [
                             appCell(item.itemCd, bold: true),
                             _itemNameCell(item),
+                            appCell(
+                              store.productCategoryLabel(item.categoryId).isEmpty
+                                  ? 'Uncategorized'
+                                  : store.productCategoryLabel(
+                                      item.categoryId,
+                                    ),
+                              color: AppColors.muted,
+                            ),
                             appCell(item.itemClsCd),
                             _itemLocationCell(item),
-                            appCell(taxTypeLabel(item.taxTyCd)),
+                            appCell(store.taxCategoryLabel(item.taxTyCd)),
                             appCell('${item.qtyUnitCd} / ${item.pkgUnitCd}'),
-                            appCell(formatMoney(item.dftPrc)),
-                            appCell(item.rrp == 0 ? '—' : formatMoney(item.rrp)),
+                            appCell(
+                              formatMoney(
+                                item.dftPrc,
+                                currencySymbol: store.defaultCurrency.symbol,
+                                decimalDigits:
+                                    store.defaultCurrency.decimalPrecision,
+                              ),
+                            ),
+                            appCell(
+                              item.rrp == 0
+                                  ? '—'
+                                  : formatMoney(
+                                      item.rrp,
+                                      currencySymbol:
+                                          store.defaultCurrency.symbol,
+                                      decimalDigits: store
+                                          .defaultCurrency
+                                          .decimalPrecision,
+                                    ),
+                            ),
                             appCell(formatQty(item.stock)),
                             PillBadge(
                               label: item.useYn ? 'Active' : 'Inactive',
@@ -394,91 +514,4 @@ class ItemsPageState extends State<ItemsPage> {
   }
 }
 
-class _ItemFilterChip extends StatelessWidget {
-  const _ItemFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.navy : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
-        side: BorderSide(color: selected ? AppColors.navy : AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.text,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ItemColorChip extends StatelessWidget {
-  const _ItemColorChip({
-    required this.label,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? color : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
-        side: BorderSide(color: selected ? color : AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LocationColorDot(
-                color: color,
-                size: 9,
-                borderColor: selected ? Colors.white : color,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : AppColors.text,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

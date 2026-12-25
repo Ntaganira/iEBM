@@ -7,6 +7,14 @@ import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../../shared/widgets/vsdc_queue_card.dart';
 
+String _money(Currency currency, num value, {bool withCurrency = true}) =>
+    formatMoney(
+      value,
+      withCurrency: withCurrency,
+      currencySymbol: currency.symbol,
+      decimalDigits: currency.decimalPrecision,
+    );
+
 PillTone _statusTone(String status) {
   final normalized = status.toLowerCase();
   if (normalized == 'accepted' || normalized == 'cleared' || normalized == 'in stock') {
@@ -39,6 +47,7 @@ class PurchasesPageState extends State<PurchasesPage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
     final compact = MediaQuery.sizeOf(context).width < 700;
     final totalValue =
         store.purchases.fold<double>(0, (sum, purchase) => sum + purchase.totAmt);
@@ -62,14 +71,14 @@ class PurchasesPageState extends State<PurchasesPage> {
               ),
               StatCard(
                 title: 'Purchase Value',
-                value: formatMoney(totalValue),
+                value: _money(currency, totalValue),
                 caption: 'VAT inclusive',
                 icon: Icons.payments_outlined,
                 accent: AppColors.info,
               ),
               StatCard(
                 title: 'Input VAT',
-                value: formatMoney(totalVat),
+                value: _money(currency, totalVat),
                 caption: 'Claimable from suppliers',
                 icon: Icons.account_balance_outlined,
                 accent: AppColors.success,
@@ -134,9 +143,24 @@ class PurchasesPageState extends State<PurchasesPage> {
                             appCell(purchase.spplrTin),
                             appCell(purchase.invcNo, bold: true),
                             appCell(formatStamp(purchase.pchsDt)),
-                            appCell(formatMoney(purchase.taxblAmt, withCurrency: false)),
-                            appCell(formatMoney(purchase.taxAmt, withCurrency: false)),
-                            appCell(formatMoney(purchase.totAmt), bold: true),
+                            appCell(
+                              _money(
+                                currency,
+                                purchase.taxblAmt,
+                                withCurrency: false,
+                              ),
+                            ),
+                            appCell(
+                              _money(
+                                currency,
+                                purchase.taxAmt,
+                                withCurrency: false,
+                              ),
+                            ),
+                            appCell(
+                              _money(currency, purchase.totAmt),
+                              bold: true,
+                            ),
                             PillBadge(
                               label: purchase.status,
                               tone: _statusTone(purchase.status),
@@ -166,6 +190,7 @@ class ImportsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
     final compact = MediaQuery.sizeOf(context).width < 700;
     final totalValue =
         store.imports.fold<double>(0, (sum, item) => sum + item.value);
@@ -196,8 +221,8 @@ class ImportsPage extends StatelessWidget {
               ),
               StatCard(
                 title: 'Declared Value',
-                value: formatMoney(totalValue),
-                caption: 'Customs value (RWF)',
+                value: _money(currency, totalValue),
+                caption: 'Customs value (${currency.code})',
                 icon: Icons.payments_outlined,
                 accent: AppColors.info,
               ),
@@ -264,7 +289,10 @@ class ImportsPage extends StatelessWidget {
                             appCell(item.itemNm),
                             appCell(formatQty(item.qty)),
                             appCell(item.unit),
-                            appCell(formatMoney(item.value), bold: true),
+                            appCell(
+                              _money(currency, item.value),
+                              bold: true,
+                            ),
                             PillBadge(
                               label: item.status,
                               tone: _statusTone(item.status),
@@ -291,7 +319,7 @@ class ImportsPage extends StatelessWidget {
 class StockPage extends StatelessWidget {
   const StockPage({super.key});
 
-  AppTableRow _stockRow(Item item) {
+  AppTableRow _stockRow(Item item, Currency currency, String taxLabel) {
     final (label, tone) = item.stock <= 0
         ? ('Out of stock', PillTone.danger)
         : item.stock < 25
@@ -301,11 +329,17 @@ class StockPage extends StatelessWidget {
       cells: [
         appCell(item.itemCd, bold: true),
         appCell(item.itemNm),
-        appCell(item.taxTyCd),
+        appCell(taxLabel),
         appCell(item.qtyUnitCd),
         appCell(formatQty(item.stock), bold: true),
-        appCell(formatMoney(item.dftPrc)),
-        appCell(formatMoney(item.stock * item.dftPrc, withCurrency: false)),
+        appCell(_money(currency, item.dftPrc)),
+        appCell(
+          _money(
+            currency,
+            item.stock * item.dftPrc,
+            withCurrency: false,
+          ),
+        ),
         PillBadge(label: label, tone: tone, dense: true),
       ],
     );
@@ -314,6 +348,7 @@ class StockPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
     final compact = MediaQuery.sizeOf(context).width < 700;
     final totalUnits = store.items.fold<double>(0, (sum, item) => sum + item.stock);
     final stockValue = store.items.fold<double>(
@@ -342,7 +377,7 @@ class StockPage extends StatelessWidget {
               ),
               StatCard(
                 title: 'Stock Value',
-                value: formatMoney(stockValue),
+                value: _money(currency, stockValue),
                 caption: 'At default selling price',
                 icon: Icons.payments_outlined,
                 accent: AppColors.success,
@@ -390,7 +425,7 @@ class StockPage extends StatelessWidget {
                   columns: const [
                     AppTableColumn('Code', flex: 1.1),
                     AppTableColumn('Item', flex: 2.2),
-                    AppTableColumn('Tax Type', flex: 0.9),
+                    AppTableColumn('Tax Type', flex: 1.1),
                     AppTableColumn('Unit', flex: 0.75),
                     AppTableColumn('Stock on Hand', flex: 1.05, numeric: true),
                     AppTableColumn('Unit Price', flex: 1.05, numeric: true),
@@ -398,7 +433,12 @@ class StockPage extends StatelessWidget {
                     AppTableColumn('Status', flex: 1.0),
                   ],
                   rows: [
-                    for (final item in store.items) _stockRow(item),
+                    for (final item in store.items)
+                      _stockRow(
+                        item,
+                        currency,
+                        store.taxCategoryLabel(item.taxTyCd),
+                      ),
                   ],
                 ),
               ],

@@ -12,6 +12,14 @@ import '../invoices/invoice_preview_screen.dart';
 import 'sale_dialogs.dart';
 import 'sale_status_badge.dart';
 
+String _saleMoney(Sale sale, num value, {bool withCurrency = false}) =>
+    formatMoney(
+      value,
+      withCurrency: withCurrency,
+      currencySymbol: sale.effectiveCurrencySymbol,
+      decimalDigits: sale.effectiveCurrencyPrecision,
+    );
+
 /// Sales management (mockup page 3): summary KPI cards, filter card, the
 /// invoice ledger, a detail list and the EBM operations (credit notes,
 /// modify, delete, submit to RRA and Z report).
@@ -63,7 +71,7 @@ class SalesPageState extends State<SalesPage> {
     if (!mounted) return;
     showAppSnack(
       context,
-      'Invoice #${sale.invcNo} created for ${formatMoney(sale.totAmt)} — pending VSDC submission.',
+      'Invoice #${sale.invcNo} created for ${_saleMoney(sale, sale.totAmt, withCurrency: true)} — pending VSDC submission.',
     );
   }
 
@@ -73,7 +81,7 @@ class SalesPageState extends State<SalesPage> {
       context,
       title: 'Issue value credit note?',
       message:
-          'A full credit note for invoice #${sale.invcNo} (${formatMoney(sale.totAmt)}) will be created, stock will be restored and the original invoice marked Refunded.',
+          'A full credit note for invoice #${sale.invcNo} (${_saleMoney(sale, sale.totAmt, withCurrency: true)}) will be created, stock will be restored and the original invoice marked Refunded.',
       confirmLabel: 'Issue Credit Note',
     );
     if (!mounted || !ok) return;
@@ -242,7 +250,7 @@ class SalesPageState extends State<SalesPage> {
         for (final sale in filtered)
           [
             sale.invcNo,
-            receiptTypeLabel(sale.rcptTyCd),
+            sale.receiptTypeDisplay,
             formatStamp(sale.salesDt),
             sale.custNm,
             sale.custTin,
@@ -289,7 +297,7 @@ class SalesPageState extends State<SalesPage> {
           [
             sale.isCreditNote ? sale.orgInvcNo : sale.invcNo,
             sale.invcNo,
-            receiptTypeLabel(sale.rcptTyCd),
+            sale.receiptTypeDisplay,
             formatStamp(sale.salesDt),
             formatStamp(sale.salesDt, time: true),
             sale.custNm,
@@ -298,7 +306,7 @@ class SalesPageState extends State<SalesPage> {
             TaxEngine.round2(sale.totTaxblAmt - sale.totTaxAmt),
             sale.totTaxAmt,
             sale.totAmt,
-            'RWF',
+            sale.effectiveCurrencyCode,
             sale.sent ? 'Yes' : 'No',
             sale.statusLabel,
           ],
@@ -347,10 +355,10 @@ class SalesPageState extends State<SalesPage> {
               appCell(sale.custNm),
               appCell(formatStamp(sale.salesDt)),
               appCell(formatStamp(sale.salesDt, time: true)),
-              appCell(formatMoney(sale.totTaxAmt, withCurrency: false)),
-              appCell(formatMoney(sale.totTaxblAmt - sale.totTaxAmt, withCurrency: false)),
-              appCell(formatMoney(sale.totAmt, withCurrency: false), bold: true),
-              appCell('RWF'),
+              appCell(_saleMoney(sale, sale.totTaxAmt)),
+              appCell(_saleMoney(sale, sale.totTaxblAmt - sale.totTaxAmt)),
+              appCell(_saleMoney(sale, sale.totAmt), bold: true),
+              appCell(sale.effectiveCurrencyCode),
               appCell('1.0000'),
               PillBadge(
                 label: sale.sent ? 'Yes' : 'No',
@@ -363,7 +371,7 @@ class SalesPageState extends State<SalesPage> {
     );
   }
 
-  Widget _buildItemsTable(List<SaleItem> items) {
+  Widget _buildItemsTable(List<SaleItem> items, Sale sale) {
     if (items.isEmpty) {
       return Container(
         decoration: BoxDecoration(
@@ -407,10 +415,10 @@ class SalesPageState extends State<SalesPage> {
                 appCell(item.itemCd),
                 appCell(item.itemNm, bold: true),
                 appCell(formatQty(item.qty)),
-                appCell(formatMoney(item.prc, withCurrency: false)),
-                appCell(formatMoney(item.taxblAmt - item.taxAmt, withCurrency: false)),
-                appCell(formatMoney(item.totAmt, withCurrency: false), bold: true),
-                appCell(formatMoney(item.taxAmt, withCurrency: false)),
+                appCell(_saleMoney(sale, item.prc)),
+                appCell(_saleMoney(sale, item.taxblAmt - item.taxAmt)),
+                appCell(_saleMoney(sale, item.totAmt), bold: true),
+                appCell(_saleMoney(sale, item.taxAmt)),
               ],
             ),
         ],
@@ -423,12 +431,22 @@ class SalesPageState extends State<SalesPage> {
       (label: 'Status', value: sale.statusLabel),
       (label: 'Invoice ID', value: '${sale.invcNo}'),
       (label: 'Customer', value: sale.custNm),
-      (label: 'Tax Amount', value: formatMoney(sale.totTaxAmt)),
+      (
+        label: 'Tax Amount',
+        value: _saleMoney(sale, sale.totTaxAmt, withCurrency: true),
+      ),
       (
         label: 'Total Amount',
-        value: formatMoney(sale.totTaxblAmt - sale.totTaxAmt),
+        value: _saleMoney(
+          sale,
+          sale.totTaxblAmt - sale.totTaxAmt,
+          withCurrency: true,
+        ),
       ),
-      (label: 'Total Amount (incl. tax)', value: formatMoney(sale.totAmt)),
+      (
+        label: 'Total Amount (incl. tax)',
+        value: _saleMoney(sale, sale.totAmt, withCurrency: true),
+      ),
       if (sale.rcptNo > 0)
         (label: 'VSDC Receipt No', value: '${sale.rcptNo}'),
       if (sale.vsdcRcptPbctDate.isNotEmpty)
@@ -660,7 +678,7 @@ class SalesPageState extends State<SalesPage> {
           const SizedBox(height: 18),
           _buildInfoGrid(sale),
           const SizedBox(height: 18),
-          _buildItemsTable(sale.items),
+          _buildItemsTable(sale.items, sale),
         ],
       ),
     );
@@ -779,6 +797,16 @@ class SalesPageState extends State<SalesPage> {
         .toList();
     final totalTax = invoices.fold<double>(0, (sum, s) => sum + s.totTaxAmt);
     final totalSales = invoices.fold<double>(0, (sum, s) => sum + s.totAmt);
+    final currency = store.defaultCurrency;
+    final currencyLabel = currency.code.trim().isEmpty
+        ? currency.symbol
+        : currency.code;
+    String formatTotal(num value) => formatMoney(
+          value,
+          withCurrency: false,
+          currencySymbol: currency.symbol,
+          decimalDigits: currency.decimalPrecision,
+        );
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(compact ? 16 : 24),
@@ -789,12 +817,12 @@ class SalesPageState extends State<SalesPage> {
             maxColumns: 3,
             children: [
               KpiCard(
-                title: 'Total Tax (RWF)',
-                value: formatMoney(totalTax, withCurrency: false),
+                title: 'Total Tax ($currencyLabel)',
+                value: formatTotal(totalTax),
               ),
               KpiCard(
-                title: 'Total (RWF)',
-                value: formatMoney(totalSales, withCurrency: false),
+                title: 'Total ($currencyLabel)',
+                value: formatTotal(totalSales),
               ),
               KpiCard(
                 title: 'Invoices',

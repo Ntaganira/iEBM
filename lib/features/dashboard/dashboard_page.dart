@@ -48,13 +48,25 @@ String _greetingFor(int hour) {
   return 'Good evening';
 }
 
-String _headlineMoney(double value) {
+String _headlineMoney(double value, {int decimalDigits = 2}) {
   if (value.abs() >= 1000000) {
     final scaled = value / 1000000;
     return '${scaled.toStringAsFixed(scaled.abs() >= 100 ? 0 : 2)}M';
   }
-  return formatMoney(value, withCurrency: false);
+  return formatMoney(value, withCurrency: false, decimalDigits: decimalDigits);
 }
+
+String _currencyMoney(
+  Currency currency,
+  num value, {
+  bool withCurrency = true,
+}) =>
+    formatMoney(
+      value,
+      withCurrency: withCurrency,
+      currencySymbol: currency.symbol,
+      decimalDigits: currency.decimalPrecision,
+    );
 
 String _compactChartValue(double value) {
   if (value >= 1000000) return '${(value / 1000000).toStringAsFixed(1)}M';
@@ -154,6 +166,8 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
+    final digits = currency.decimalPrecision;
     final compact = MediaQuery.sizeOf(context).width < 700;
     final filtered = store.filterSales(
       from: _from,
@@ -219,6 +233,21 @@ class _DashboardPageState extends State<DashboardPage> {
     }
     final paymentEntries = paymentTotals.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    final paymentLabels = <String, String>{};
+    for (final entry in paymentEntries) {
+      final method = store.paymentMethodByCode(entry.key);
+      var label = method?.name.trim() ?? '';
+      if (label.isEmpty) {
+        for (final sale in invoices) {
+          if (sale.pmtTyCd == entry.key && sale.pmtTyNm.trim().isNotEmpty) {
+            label = sale.pmtTyNm.trim();
+            break;
+          }
+        }
+      }
+      paymentLabels[entry.key] =
+          label.isEmpty ? paymentTypeLabel(entry.key) : label;
+    }
 
     final productMap =
         <String, ({String name, double qty, double revenue})>{};
@@ -246,19 +275,20 @@ class _DashboardPageState extends State<DashboardPage> {
     final stats = [
       StatCard(
         title: 'Total Sales',
-        currency: 'RWF',
-        value: _headlineMoney(totalSales),
+        currency: currency.code,
+        value: _headlineMoney(totalSales, decimalDigits: digits),
         caption:
-            '${formatNumber(invoices.length)} invoices · Avg ${formatMoney(averageSale, withCurrency: false)}',
+            '${formatNumber(invoices.length)} invoices · Avg ${_currencyMoney(currency, averageSale, withCurrency: false)}',
         icon: Icons.receipt_long_outlined,
         accent: AppColors.info,
         height: 150,
       ),
       StatCard(
         title: 'VAT Collected',
-        currency: 'RWF',
-        value: _headlineMoney(taxCollected),
-        caption: 'Taxable base RWF ${formatNumber(taxableSales)}',
+        currency: currency.code,
+        value: _headlineMoney(taxCollected, decimalDigits: digits),
+        caption:
+            'Taxable base ${_currencyMoney(currency, taxableSales)}',
         icon: Icons.account_balance_outlined,
         accent: AppColors.gold,
         height: 150,
@@ -274,8 +304,8 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
       StatCard(
         title: 'Stock Value',
-        currency: 'RWF',
-        value: _headlineMoney(stockValue),
+        currency: currency.code,
+        value: _headlineMoney(stockValue, decimalDigits: digits),
         caption:
             '${formatNumber(activeItems.length)} products · ${formatNumber(lowStockCount)} low stock',
         icon: Icons.inventory_2_outlined,
@@ -287,12 +317,16 @@ class _DashboardPageState extends State<DashboardPage> {
     final chartSection = LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 940;
-        final chart = _SalesChartCard(days: chartDays);
+        final chart = _SalesChartCard(days: chartDays, currency: currency);
         final side = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _PaymentMixCard(entries: paymentEntries),
+            _PaymentMixCard(
+              entries: paymentEntries,
+              labels: paymentLabels,
+              currency: currency,
+            ),
             const SizedBox(height: 16),
             _VsdcStatusCard(submitted: submitted, pending: pending),
           ],
@@ -324,12 +358,13 @@ class _DashboardPageState extends State<DashboardPage> {
         final recentCard = _RecentTransactionsCard(
           recent: recentTop,
           onViewAll: widget.onOpenSales,
+          currency: currency,
         );
         final side = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _TopProductsCard(products: topProductStats),
+            _TopProductsCard(products: topProductStats, currency: currency),
             const SizedBox(height: 16),
             _StockWatchCard(store: store, items: topStockItems),
           ],
@@ -367,7 +402,7 @@ class _DashboardPageState extends State<DashboardPage> {
             onOpenPos: widget.onOpenPos,
           ),
           const SizedBox(height: 16),
-          _buildFilterCard(),
+          _buildFilterCard(store),
           const SizedBox(height: 16),
           _KpiGrid(children: stats),
           const SizedBox(height: 16),
@@ -379,7 +414,14 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _buildFilterCard() {
+  Widget _buildFilterCard(AppStore store) {
+    final taxTypes = <String>['All'];
+    for (final category in store.activeTaxCategories) {
+      if (!taxTypes.contains(category.taxCode)) taxTypes.add(category.taxCode);
+    }
+    if (_taxType != 'All' && !taxTypes.contains(_taxType)) {
+      taxTypes.add(_taxType);
+    }
     final presetChips = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -412,10 +454,14 @@ class _DashboardPageState extends State<DashboardPage> {
       child: AppDropdown<String>(
         value: _taxType,
         items: dropdownOptions([
-          for (final type in const ['All', 'A', 'B', 'C', 'D'])
+          for (final type in taxTypes)
             (
               value: type,
-              label: type == 'All' ? 'All tax types' : taxTypeLabel(type),
+              label: type == 'All'
+                  ? 'All tax types'
+                  : store.taxCategoryByCode(type) != null
+                      ? store.taxCategoryLabel(type)
+                      : taxTypeLabel(type),
             ),
         ]),
         onChanged: (value) => setState(() => _taxType = value ?? 'All'),
@@ -783,9 +829,10 @@ class _KpiGrid extends StatelessWidget {
 }
 
 class _SalesChartCard extends StatelessWidget {
-  const _SalesChartCard({required this.days});
+  const _SalesChartCard({required this.days, required this.currency});
 
   final List<({DateTime day, double total})> days;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -835,7 +882,8 @@ class _SalesChartCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  'RWF ${_headlineMoney(total)}',
+                  '${currency.symbol} ${_headlineMoney(total, decimalDigits: currency.decimalPrecision)}'
+                      .trim(),
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -873,6 +921,7 @@ class _SalesChartCard extends StatelessWidget {
                             total: days[index].total,
                             maxTotal: maxTotal,
                             highlight: index == days.length - 1,
+                            currency: currency,
                           ),
                         ),
                     ],
@@ -893,12 +942,14 @@ class _ChartBar extends StatelessWidget {
     required this.total,
     required this.maxTotal,
     required this.highlight,
+    required this.currency,
   });
 
   final DateTime day;
   final double total;
   final double maxTotal;
   final bool highlight;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -913,7 +964,7 @@ class _ChartBar extends StatelessWidget {
 
     return Tooltip(
       message:
-          '${day.day} ${_monthNames[day.month - 1]}: ${formatMoney(total)}',
+          '${day.day} ${_monthNames[day.month - 1]}: ${_currencyMoney(currency, total)}',
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Column(
@@ -963,9 +1014,15 @@ class _ChartBar extends StatelessWidget {
 }
 
 class _PaymentMixCard extends StatelessWidget {
-  const _PaymentMixCard({required this.entries});
+  const _PaymentMixCard({
+    required this.entries,
+    required this.labels,
+    required this.currency,
+  });
 
   final List<MapEntry<String, double>> entries;
+  final Map<String, String> labels;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -1043,7 +1100,12 @@ class _PaymentMixCard extends StatelessWidget {
             )
           else
             for (final entry in visibleEntries) ...[
-              _PaymentRow(entry: entry, total: total),
+              _PaymentRow(
+                entry: entry,
+                total: total,
+                label: labels[entry.key] ?? paymentTypeLabel(entry.key),
+                currency: currency,
+              ),
               if (entry != visibleEntries.last) const SizedBox(height: 12),
             ],
         ],
@@ -1053,10 +1115,17 @@ class _PaymentMixCard extends StatelessWidget {
 }
 
 class _PaymentRow extends StatelessWidget {
-  const _PaymentRow({required this.entry, required this.total});
+  const _PaymentRow({
+    required this.entry,
+    required this.total,
+    required this.label,
+    required this.currency,
+  });
 
   final MapEntry<String, double> entry;
   final double total;
+  final String label;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -1075,7 +1144,7 @@ class _PaymentRow extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                paymentTypeLabel(entry.key),
+                label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -1087,7 +1156,7 @@ class _PaymentRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(
-              formatMoney(entry.value, withCurrency: false),
+              _currencyMoney(currency, entry.value, withCurrency: false),
               style: const TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w800,
@@ -1233,9 +1302,10 @@ class _VsdcStatusCard extends StatelessWidget {
 }
 
 class _TopProductsCard extends StatelessWidget {
-  const _TopProductsCard({required this.products});
+  const _TopProductsCard({required this.products, required this.currency});
 
   final List<_ProductSaleStat> products;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -1305,6 +1375,7 @@ class _TopProductsCard extends StatelessWidget {
                 index: index,
                 product: products[index],
                 maxRevenue: maxRevenue,
+                currency: currency,
               ),
               if (index < products.length - 1) const SizedBox(height: 12),
             ],
@@ -1319,11 +1390,13 @@ class _ProductRankRow extends StatelessWidget {
     required this.index,
     required this.product,
     required this.maxRevenue,
+    required this.currency,
   });
 
   final int index;
   final _ProductSaleStat product;
   final double maxRevenue;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -1371,7 +1444,7 @@ class _ProductRankRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    formatMoney(product.revenue, withCurrency: false),
+                    _currencyMoney(currency, product.revenue, withCurrency: false),
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w800,
@@ -1554,10 +1627,12 @@ class _RecentTransactionsCard extends StatelessWidget {
   const _RecentTransactionsCard({
     required this.recent,
     required this.onViewAll,
+    required this.currency,
   });
 
   final List<Sale> recent;
   final VoidCallback onViewAll;
+  final Currency currency;
 
   @override
   Widget build(BuildContext context) {
@@ -1633,13 +1708,17 @@ class _RecentTransactionsCard extends StatelessWidget {
               headingHeight: 42,
               rowHeight: 52,
               horizontalPadding: 18,
-              columns: const [
-                AppTableColumn('Invoice', flex: 1.0),
-                AppTableColumn('Customer', flex: 1.9),
-                AppTableColumn('Date', flex: 1.0),
-                AppTableColumn('Total (RWF)', flex: 1.2, numeric: true),
-                AppTableColumn('Status', flex: 1.12),
-                AppTableColumn('RRA', flex: 0.82),
+              columns: [
+                const AppTableColumn('Invoice', flex: 1.0),
+                const AppTableColumn('Customer', flex: 1.9),
+                const AppTableColumn('Date', flex: 1.0),
+                AppTableColumn(
+                  'Total (${currency.code})',
+                  flex: 1.2,
+                  numeric: true,
+                ),
+                const AppTableColumn('Status', flex: 1.12),
+                const AppTableColumn('RRA', flex: 0.82),
               ],
               rows: [
                 for (final sale in recent)
@@ -1650,7 +1729,12 @@ class _RecentTransactionsCard extends StatelessWidget {
                       appCell(sale.custNm),
                       appCell(formatStamp(sale.salesDt)),
                       appCell(
-                        formatMoney(sale.totAmt, withCurrency: false),
+                        formatMoney(
+                          sale.totAmt,
+                          withCurrency: false,
+                          currencySymbol: sale.effectiveCurrencySymbol,
+                          decimalDigits: sale.effectiveCurrencyPrecision,
+                        ),
                         bold: true,
                       ),
                       SaleStatusBadge(sale: sale),

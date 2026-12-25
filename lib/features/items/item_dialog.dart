@@ -18,27 +18,6 @@ import '../locations/location_picker_dialog.dart';
 import '../scan/label_capture_dialog.dart';
 import 'product_image_editor.dart';
 
-const _qtyUnits = ['U', 'KGM', 'LTR', 'MTR', 'PCS', 'BX'];
-const _pkgUnits = ['PK', 'NT', 'BX', 'CTN', 'BG'];
-const _taxTypes = ['A', 'B', 'C', 'D'];
-
-const _qtyUnitLabels = <String, String>{
-  'U': 'Unit (U)',
-  'KGM': 'Kilogram (KGM)',
-  'LTR': 'Litre (LTR)',
-  'MTR': 'Metre (MTR)',
-  'PCS': 'Pieces (PCS)',
-  'BX': 'Box (BX)',
-};
-
-const _pkgUnitLabels = <String, String>{
-  'PK': 'Pack (PK)',
-  'NT': 'Net (NT)',
-  'BX': 'Box (BX)',
-  'CTN': 'Carton (CTN)',
-  'BG': 'Bag (BG)',
-};
-
 const _monthNames = [
   'January',
   'February',
@@ -58,11 +37,7 @@ String _numberText(double value) =>
     value == value.roundToDouble() ? value.toInt().toString() : value.toString();
 
 String _classLabel(ItemClassification entry) =>
-    '${entry.code} · ${entry.description}';
-
-String _qtyUnitLabel(String code) => _qtyUnitLabels[code] ?? code;
-
-String _pkgUnitLabel(String code) => _pkgUnitLabels[code] ?? code;
+    '${entry.code} A� ${entry.description}';
 
 class ItemDialog extends StatefulWidget {
   const ItemDialog({
@@ -111,6 +86,7 @@ class _ItemDialogState extends State<ItemDialog> {
   late String _taxTyCd;
   late String _qtyUnitCd;
   late String _pkgUnitCd;
+  late String _categoryId;
   late bool _useYn;
   ItemClassification? _selectedClass;
   final Set<String> _autofilled = {};
@@ -167,6 +143,7 @@ class _ItemDialogState extends State<ItemDialog> {
     _taxTyCd = item?.taxTyCd ?? 'B';
     _qtyUnitCd = item?.qtyUnitCd ?? 'U';
     _pkgUnitCd = item?.pkgUnitCd ?? 'PK';
+    _categoryId = item?.categoryId ?? '';
     _useYn = item?.useYn ?? true;
   }
 
@@ -180,6 +157,28 @@ class _ItemDialogState extends State<ItemDialog> {
       _code.text = store.nextItemCode();
     }
     final source = widget.item ?? widget.draft;
+    if (source == null) {
+      final taxes = store.activeTaxCategories;
+      if (taxes.isNotEmpty &&
+          _taxTyCd == 'B' &&
+          !taxes.any((tax) => tax.taxCode == 'B')) {
+        _taxTyCd = taxes.first.taxCode;
+      }
+      final units = store.activeUnits;
+      if (units.isNotEmpty) {
+        final qtyPreferred = units.any((unit) => unit.symbol == 'U');
+        _qtyUnitCd = qtyPreferred ? 'U' : units.first.symbol;
+        final pkgPreferred = units.any((unit) => unit.symbol == 'PK');
+        _pkgUnitCd = pkgPreferred
+            ? 'PK'
+            : units
+                .firstWhere(
+                  (unit) => unit.symbol != _qtyUnitCd,
+                  orElse: () => units.first,
+                )
+                .symbol;
+      }
+    }
     final classCode = source?.itemClsCd.trim() ?? '';
     if (classCode.isNotEmpty) {
       final match = store.findItemClassificationByCode(classCode);
@@ -994,6 +993,7 @@ class _ItemDialogState extends State<ItemDialog> {
       itemNm: name,
       itemClsCd: classification!.code,
       itemTyCd: existing?.itemTyCd ?? widget.draft?.itemTyCd ?? '1',
+      categoryId: _categoryId,
       pkgUnitCd: _pkgUnitCd,
       qtyUnitCd: _qtyUnitCd,
       taxTyCd: _taxTyCd,
@@ -1032,9 +1032,6 @@ class _ItemDialogState extends State<ItemDialog> {
     }
     Navigator.of(context).pop(item);
   }
-
-  List<String> _options(List<String> base, String current) =>
-      base.contains(current) ? base : [...base, current];
 
   Widget _ocrPanel() {
     return Container(
@@ -1716,9 +1713,49 @@ class _ItemDialogState extends State<ItemDialog> {
     final isEditing = _isEditing;
     final compact = MediaQuery.sizeOf(context).width < 600;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
-    final qtyUnits = _options(_qtyUnits, _qtyUnitCd);
-    final pkgUnits = _options(_pkgUnits, _pkgUnitCd);
-    final taxTypes = _options(_taxTypes, _taxTyCd);
+    final units = <({String value, String label})>[
+      for (final unit in store.activeUnits)
+        (
+          value: unit.symbol,
+          label: '${unit.name} (${unit.symbol})',
+        ),
+    ];
+    for (final current in [_qtyUnitCd, _pkgUnitCd]) {
+      if (units.any((entry) => entry.value == current)) continue;
+      final existing = store.unitBySymbol(current);
+      units.add((
+        value: current,
+        label: existing == null
+            ? current
+            : '${existing.name} (${existing.symbol})${existing.isActive ? '' : ' - inactive'}',
+      ));
+    }
+    final taxTypes = <({String value, String label})>[
+      for (final category in store.activeTaxCategories)
+        (
+          value: category.taxCode,
+          label:
+              '${category.taxCode} - ${category.name} (${_numberText(category.taxRate)}%)',
+        ),
+    ];
+    if (!taxTypes.any((entry) => entry.value == _taxTyCd)) {
+      final existing = store.taxCategoryByCode(_taxTyCd);
+      taxTypes.add((
+        value: _taxTyCd,
+        label: existing == null
+            ? taxTypeLabel(_taxTyCd)
+            : '${existing.taxCode} - ${existing.name} (${_numberText(existing.taxRate)}%)${existing.isActive ? '' : ' - inactive'}',
+      ));
+    }
+    final categories = <ProductCategory>[
+      ...store.activeProductCategories,
+    ];
+    if (_categoryId.isNotEmpty &&
+        !categories.any((category) => category.id == _categoryId)) {
+      final existing = store.productCategoryById(_categoryId);
+      if (existing != null) categories.add(existing);
+    }
+    final currency = store.defaultCurrency;
     final title =
         widget.dialogTitle ?? (isEditing ? 'Edit Item' : 'Register New Product');
     final subtitle = widget.dialogSubtitle ??
@@ -1959,6 +1996,25 @@ class _ItemDialogState extends State<ItemDialog> {
                       const SizedBox(height: 10),
                       _classField(store, suggestion),
                       const SizedBox(height: 12),
+                      LabeledField(
+                        label: 'POS Category',
+                        child: AppDropdown<String>(
+                          value: _categoryId,
+                          items: dropdownOptions([
+                            (value: '', label: 'Uncategorized'),
+                            for (final category in categories)
+                              (
+                                value: category.id,
+                                label: category.isActive
+                                    ? category.name
+                                    : '${category.name} (inactive)',
+                              ),
+                          ]),
+                          onChanged: (value) =>
+                              setState(() => _categoryId = value ?? ''),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       const _SectionLabel('Tax & Units'),
                       const SizedBox(height: 10),
                       FormRow(
@@ -1968,10 +2024,7 @@ class _ItemDialogState extends State<ItemDialog> {
                             label: 'Tax Type',
                             child: AppDropdown<String>(
                               value: _taxTyCd,
-                              items: dropdownOptions([
-                                for (final type in taxTypes)
-                                  (value: type, label: taxTypeLabel(type)),
-                              ]),
+                              items: dropdownOptions(taxTypes),
                               onChanged: (value) =>
                                   setState(() => _taxTyCd = value ?? 'B'),
                             ),
@@ -1980,10 +2033,7 @@ class _ItemDialogState extends State<ItemDialog> {
                             label: 'Qty Unit',
                             child: AppDropdown<String>(
                               value: _qtyUnitCd,
-                              items: dropdownOptions([
-                                for (final unit in qtyUnits)
-                                  (value: unit, label: _qtyUnitLabel(unit)),
-                              ]),
+                              items: dropdownOptions(units),
                               onChanged: (value) =>
                                   setState(() => _qtyUnitCd = value ?? 'U'),
                             ),
@@ -1992,10 +2042,7 @@ class _ItemDialogState extends State<ItemDialog> {
                             label: 'Pkg Unit',
                             child: AppDropdown<String>(
                               value: _pkgUnitCd,
-                              items: dropdownOptions([
-                                for (final unit in pkgUnits)
-                                  (value: unit, label: _pkgUnitLabel(unit)),
-                              ]),
+                              items: dropdownOptions(units),
                               onChanged: (value) =>
                                   setState(() => _pkgUnitCd = value ?? 'PK'),
                             ),
@@ -2009,7 +2056,7 @@ class _ItemDialogState extends State<ItemDialog> {
                         spacing: 10,
                         children: [
                           LabeledField(
-                            label: 'Default Price (RWF)',
+                            label: 'Default Price (${currency.symbol})',
                             isRequired: true,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2030,7 +2077,7 @@ class _ItemDialogState extends State<ItemDialog> {
                             ),
                           ),
                           LabeledField(
-                            label: 'RRP (RWF)',
+                            label: 'RRP (${currency.symbol})',
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -2082,7 +2129,7 @@ class _ItemDialogState extends State<ItemDialog> {
                         spacing: 10,
                         children: [
                           LabeledField(
-                            label: 'Min Price (RWF)',
+                            label: 'Min Price (${currency.symbol})',
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -2102,7 +2149,7 @@ class _ItemDialogState extends State<ItemDialog> {
                             ),
                           ),
                           LabeledField(
-                            label: 'Max Price (RWF)',
+                            label: 'Max Price (${currency.symbol})',
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [

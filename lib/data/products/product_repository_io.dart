@@ -37,7 +37,7 @@ class SqliteProductRepository implements ProductRepository {
     final db = await factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -68,6 +68,7 @@ class SqliteProductRepository implements ProductRepository {
         item_cd TEXT PRIMARY KEY COLLATE NOCASE,
         item_nm TEXT NOT NULL,
         item_cls_cd TEXT NOT NULL DEFAULT '',
+        category_id TEXT NOT NULL DEFAULT '',
         item_ty_cd TEXT NOT NULL DEFAULT '1',
         pkg_unit_cd TEXT NOT NULL DEFAULT 'NT',
         qty_unit_cd TEXT NOT NULL DEFAULT 'U',
@@ -129,10 +130,14 @@ class SqliteProductRepository implements ProductRepository {
         id TEXT PRIMARY KEY,
         parent_id TEXT,
         name TEXT NOT NULL,
+        code TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL DEFAULT '',
         level_type TEXT NOT NULL DEFAULT 'zone',
         color_hex TEXT NOT NULL DEFAULT '',
         color_name TEXT NOT NULL DEFAULT '',
         sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1,
         FOREIGN KEY (parent_id) REFERENCES storage_locations(id)
           ON UPDATE CASCADE ON DELETE RESTRICT
       )
@@ -182,6 +187,9 @@ class SqliteProductRepository implements ProductRepository {
         .map((row) => row['name']?.toString() ?? '')
         .toSet();
     const additions = <String, String>{
+      'item_cls_cd': "TEXT NOT NULL DEFAULT ''",
+      'category_id': "TEXT NOT NULL DEFAULT ''",
+      'item_ty_cd': "TEXT NOT NULL DEFAULT '1'",
       'part_no': "TEXT NOT NULL DEFAULT ''",
       'weight': "TEXT NOT NULL DEFAULT ''",
       'batch_no': "TEXT NOT NULL DEFAULT ''",
@@ -205,6 +213,23 @@ class SqliteProductRepository implements ProductRepository {
       )
     ''');
     await _createCatalogTables(db);
+    final locationColumns = await db.rawQuery('PRAGMA table_info(storage_locations)');
+    final existingLocationColumns = locationColumns
+        .map((row) => row['name']?.toString() ?? '')
+        .toSet();
+    const locationAdditions = <String, String>{
+      'code': "TEXT NOT NULL DEFAULT ''",
+      'description': "TEXT NOT NULL DEFAULT ''",
+      'address': "TEXT NOT NULL DEFAULT ''",
+      'is_active': 'INTEGER NOT NULL DEFAULT 1',
+    };
+    for (final entry in locationAdditions.entries) {
+      if (!existingLocationColumns.contains(entry.key)) {
+        await db.execute(
+          'ALTER TABLE storage_locations ADD COLUMN ${entry.key} ${entry.value}',
+        );
+      }
+    }
     await db.execute('''
       INSERT OR IGNORE INTO product_names (item_cd, item_nm)
       SELECT item_cd, item_nm FROM products
@@ -636,10 +661,14 @@ class SqliteProductRepository implements ProductRepository {
         'id': location.id,
         'parent_id': location.parentId,
         'name': location.name,
+        'code': location.code,
+        'description': location.description,
+        'address': location.address,
         'level_type': location.levelType.name,
         'color_hex': location.colorHex,
         'color_name': location.colorName,
         'sort_order': location.sortOrder,
+        'is_active': location.isActive ? 1 : 0,
       };
 
   StorageLocation _locationFromRow(Map<String, Object?> row) =>
@@ -647,10 +676,14 @@ class SqliteProductRepository implements ProductRepository {
         'id': row['id'],
         'parentId': row['parent_id'],
         'name': row['name'],
+        'code': row['code'],
+        'description': row['description'],
+        'address': row['address'],
         'levelType': row['level_type'],
         'colorHex': row['color_hex'],
         'colorName': row['color_name'],
         'sortOrder': row['sort_order'],
+        'isActive': row['is_active'] == null ? true : row['is_active'] == 1,
       });
 
   Map<String, Object?> _imageToRow(ProductImage image, String itemCd) => {
@@ -690,6 +723,7 @@ class SqliteProductRepository implements ProductRepository {
         'item_cd': item.itemCd,
         'item_nm': item.itemNm,
         'item_cls_cd': item.itemClsCd,
+        'category_id': item.categoryId,
         'item_ty_cd': item.itemTyCd,
         'pkg_unit_cd': item.pkgUnitCd,
         'qty_unit_cd': item.qtyUnitCd,
@@ -713,6 +747,7 @@ class SqliteProductRepository implements ProductRepository {
         'itemCd': row['item_cd'],
         'itemNm': row['item_nm'],
         'itemClsCd': row['item_cls_cd'],
+        'categoryId': row['category_id'],
         'itemTyCd': row['item_ty_cd'],
         'pkgUnitCd': row['pkg_unit_cd'],
         'qtyUnitCd': row['qty_unit_cd'],

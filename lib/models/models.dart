@@ -73,6 +73,472 @@ String receiptTypeLabel(String code) => switch (code) {
       _ => code,
     };
 
+double _rate(dynamic value) => _asDouble(value);
+
+String _cleanHex(dynamic value) =>
+    _str(value).trim().toUpperCase();
+
+class ProductCategory {
+  const ProductCategory({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.iconName = '',
+    this.displayOrder = 0,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final String iconName;
+  final int displayOrder;
+  final bool isActive;
+
+  ProductCategory copyWith({
+    String? id,
+    String? name,
+    String? description,
+    String? iconName,
+    int? displayOrder,
+    bool? isActive,
+  }) =>
+      ProductCategory(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        description: description ?? this.description,
+        iconName: iconName ?? this.iconName,
+        displayOrder: displayOrder ?? this.displayOrder,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory ProductCategory.fromJson(Map<String, dynamic> json) => ProductCategory(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        description: _str(json['description']),
+        iconName: _str(json['iconName']),
+        displayOrder: _asInt(json['displayOrder']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'iconName': iconName,
+        'displayOrder': displayOrder,
+        'isActive': isActive,
+      };
+}
+
+class ProductColor {
+  const ProductColor({
+    required this.id,
+    required this.name,
+    required this.hexCode,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String hexCode;
+  final bool isActive;
+
+  ProductColor copyWith({
+    String? id,
+    String? name,
+    String? hexCode,
+    bool? isActive,
+  }) =>
+      ProductColor(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        hexCode: hexCode ?? this.hexCode,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory ProductColor.fromJson(Map<String, dynamic> json) => ProductColor(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        hexCode: _cleanHex(json['hexCode'] ?? json['hex']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'hexCode': hexCode,
+        'isActive': isActive,
+      };
+}
+
+class UnitOfMeasure {
+  const UnitOfMeasure({
+    required this.id,
+    required this.name,
+    required this.symbol,
+    this.description = '',
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String symbol;
+  final String description;
+  final bool isActive;
+
+  UnitOfMeasure copyWith({
+    String? id,
+    String? name,
+    String? symbol,
+    String? description,
+    bool? isActive,
+  }) =>
+      UnitOfMeasure(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        symbol: symbol ?? this.symbol,
+        description: description ?? this.description,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory UnitOfMeasure.fromJson(Map<String, dynamic> json) => UnitOfMeasure(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        symbol: _str(json['symbol']),
+        description: _str(json['description']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'symbol': symbol,
+        'description': description,
+        'isActive': isActive,
+      };
+}
+
+class PaymentMethod {
+  const PaymentMethod({
+    required this.id,
+    required this.name,
+    required this.code,
+    this.iconName = '',
+    this.description = '',
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String code;
+  final String iconName;
+  final String description;
+  final bool isActive;
+
+  PaymentMethod copyWith({
+    String? id,
+    String? name,
+    String? code,
+    String? iconName,
+    String? description,
+    bool? isActive,
+  }) =>
+      PaymentMethod(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        code: code ?? this.code,
+        iconName: iconName ?? this.iconName,
+        description: description ?? this.description,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory PaymentMethod.fromJson(Map<String, dynamic> json) => PaymentMethod(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        code: _str(json['code']),
+        iconName: _str(json['iconName']),
+        description: _str(json['description']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'code': code,
+        'iconName': iconName,
+        'description': description,
+        'isActive': isActive,
+      };
+}
+
+class InvoiceType {
+  const InvoiceType({
+    required this.id,
+    required this.name,
+    required this.code,
+    this.description = '',
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String code;
+  final String description;
+  final bool isActive;
+
+  InvoiceType copyWith({
+    String? id,
+    String? name,
+    String? code,
+    String? description,
+    bool? isActive,
+  }) =>
+      InvoiceType(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        code: code ?? this.code,
+        description: description ?? this.description,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory InvoiceType.fromJson(Map<String, dynamic> json) => InvoiceType(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        code: _str(json['code']),
+        description: _str(json['description']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'code': code,
+        'description': description,
+        'isActive': isActive,
+      };
+}
+
+class Currency {
+  const Currency({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.symbol,
+    this.decimalPrecision = 2,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String code;
+  final String symbol;
+  final int decimalPrecision;
+  final bool isActive;
+
+  Currency copyWith({
+    String? id,
+    String? name,
+    String? code,
+    String? symbol,
+    int? decimalPrecision,
+    bool? isActive,
+  }) =>
+      Currency(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        code: code ?? this.code,
+        symbol: symbol ?? this.symbol,
+        decimalPrecision: decimalPrecision ?? this.decimalPrecision,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory Currency.fromJson(Map<String, dynamic> json) => Currency(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        code: _str(json['code']),
+        symbol: _str(json['symbol']),
+        decimalPrecision: _asInt(json['decimalPrecision']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'code': code,
+        'symbol': symbol,
+        'decimalPrecision': decimalPrecision,
+        'isActive': isActive,
+      };
+}
+
+class CustomerType {
+  const CustomerType({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final bool isActive;
+
+  CustomerType copyWith({
+    String? id,
+    String? name,
+    String? description,
+    bool? isActive,
+  }) =>
+      CustomerType(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        description: description ?? this.description,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory CustomerType.fromJson(Map<String, dynamic> json) => CustomerType(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        description: _str(json['description']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'isActive': isActive,
+      };
+}
+
+class TaxCategory {
+  const TaxCategory({
+    required this.id,
+    required this.name,
+    required this.taxCode,
+    required this.taxRate,
+    this.description = '',
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String taxCode;
+  final double taxRate;
+  final String description;
+  final bool isActive;
+
+  TaxCategory copyWith({
+    String? id,
+    String? name,
+    String? taxCode,
+    double? taxRate,
+    String? description,
+    bool? isActive,
+  }) =>
+      TaxCategory(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        taxCode: taxCode ?? this.taxCode,
+        taxRate: taxRate ?? this.taxRate,
+        description: description ?? this.description,
+        isActive: isActive ?? this.isActive,
+      );
+
+  factory TaxCategory.fromJson(Map<String, dynamic> json) => TaxCategory(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        taxCode: _str(json['taxCode']).trim().toUpperCase(),
+        taxRate: _rate(json['taxRate'] ?? json['rate']),
+        description: _str(json['description']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'taxCode': taxCode,
+        'taxRate': taxRate,
+        'description': description,
+        'isActive': isActive,
+      };
+}
+
+class MasterDataCatalog {
+  const MasterDataCatalog({
+    this.categories = const [],
+    this.colors = const [],
+    this.units = const [],
+    this.paymentMethods = const [],
+    this.invoiceTypes = const [],
+    this.currencies = const [],
+    this.customerTypes = const [],
+    this.taxCategories = const [],
+    this.seeded = false,
+  });
+
+  final List<ProductCategory> categories;
+  final List<ProductColor> colors;
+  final List<UnitOfMeasure> units;
+  final List<PaymentMethod> paymentMethods;
+  final List<InvoiceType> invoiceTypes;
+  final List<Currency> currencies;
+  final List<CustomerType> customerTypes;
+  final List<TaxCategory> taxCategories;
+  final bool seeded;
+
+  bool get isEmpty =>
+      categories.isEmpty &&
+      colors.isEmpty &&
+      units.isEmpty &&
+      paymentMethods.isEmpty &&
+      invoiceTypes.isEmpty &&
+      currencies.isEmpty &&
+      customerTypes.isEmpty &&
+      taxCategories.isEmpty;
+
+  static List<Map<String, dynamic>> _encode(List<dynamic> values) => [
+        for (final value in values)
+          Map<String, dynamic>.from(value.toJson() as Map),
+      ];
+
+  static List<T> _decode<T>(
+    dynamic value,
+    T Function(Map<String, dynamic>) fromJson,
+  ) =>
+      ((value as List?) ?? const [])
+          .whereType<Map>()
+          .map((entry) => fromJson(Map<String, dynamic>.from(entry)))
+          .toList();
+
+  factory MasterDataCatalog.fromJson(Map<String, dynamic> json) =>
+      MasterDataCatalog(
+        categories: _decode(json['categories'], ProductCategory.fromJson),
+        colors: _decode(json['colors'], ProductColor.fromJson),
+        units: _decode(json['units'], UnitOfMeasure.fromJson),
+        paymentMethods: _decode(json['paymentMethods'], PaymentMethod.fromJson),
+        invoiceTypes: _decode(json['invoiceTypes'], InvoiceType.fromJson),
+        currencies: _decode(json['currencies'], Currency.fromJson),
+        customerTypes: _decode(json['customerTypes'], CustomerType.fromJson),
+        taxCategories: _decode(json['taxCategories'], TaxCategory.fromJson),
+        seeded: _asBool(json['seeded']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'categories': _encode(categories),
+        'colors': _encode(colors),
+        'units': _encode(units),
+        'paymentMethods': _encode(paymentMethods),
+        'invoiceTypes': _encode(invoiceTypes),
+        'currencies': _encode(currencies),
+        'customerTypes': _encode(customerTypes),
+        'taxCategories': _encode(taxCategories),
+        'seeded': seeded,
+      };
+}
+
 class AppUser {
   final String userId;
   String userNm;
@@ -236,6 +702,7 @@ class Item {
   String itemCd;
   String itemNm;
   String itemClsCd;
+  String categoryId;
   String itemTyCd;
   String pkgUnitCd;
   String qtyUnitCd;
@@ -258,6 +725,7 @@ class Item {
     required this.itemCd,
     required this.itemNm,
     required this.itemClsCd,
+    this.categoryId = '',
     this.itemTyCd = '1',
     this.pkgUnitCd = 'NT',
     this.qtyUnitCd = 'U',
@@ -281,6 +749,7 @@ class Item {
         itemCd: _str(json['itemCd']),
         itemNm: _str(json['itemNm']),
         itemClsCd: _str(json['itemClsCd']),
+        categoryId: _str(json['categoryId']),
         itemTyCd: _str(json['itemTyCd'], '1'),
         pkgUnitCd: _str(json['pkgUnitCd'], 'NT'),
         qtyUnitCd: _str(json['qtyUnitCd'], 'U'),
@@ -304,6 +773,7 @@ class Item {
         'itemCd': itemCd,
         'itemNm': itemNm,
         'itemClsCd': itemClsCd,
+        'categoryId': categoryId,
         'itemTyCd': itemTyCd,
         'pkgUnitCd': pkgUnitCd,
         'qtyUnitCd': qtyUnitCd,
@@ -383,6 +853,7 @@ class Customer {
   String custTin;
   String custNm;
   String custBhfId;
+  String custTypeId;
   String adrs;
   String telNo;
   String email;
@@ -393,6 +864,7 @@ class Customer {
     required this.custTin,
     required this.custNm,
     this.custBhfId = '00',
+    this.custTypeId = '',
     this.adrs = '',
     this.telNo = '',
     this.email = '',
@@ -404,6 +876,7 @@ class Customer {
         custTin: _str(json['custTin']),
         custNm: _str(json['custNm']),
         custBhfId: _str(json['custBhfId'], '00'),
+        custTypeId: _str(json['custTypeId']),
         adrs: _str(json['adrs']),
         telNo: _str(json['telNo']),
         email: _str(json['email']),
@@ -415,6 +888,7 @@ class Customer {
         'custTin': custTin,
         'custNm': custNm,
         'custBhfId': custBhfId,
+        'custTypeId': custTypeId,
         'adrs': adrs,
         'telNo': telNo,
         'email': email,
@@ -437,6 +911,8 @@ class SaleItem {
   double dcRt;
   double dcAmt;
   String taxTyCd;
+  String taxTyNm;
+  double taxRt;
   String ttCatCd;
   double taxblAmt;
   double taxAmt;
@@ -457,6 +933,8 @@ class SaleItem {
     this.dcRt = 0,
     this.dcAmt = 0,
     required this.taxTyCd,
+    this.taxTyNm = '',
+    this.taxRt = 0,
     this.ttCatCd = '',
     required this.taxblAmt,
     required this.taxAmt,
@@ -480,6 +958,8 @@ class SaleItem {
         dcRt: _asDouble(json['dcRt']),
         dcAmt: _asDouble(json['dcAmt']),
         taxTyCd: TaxEngine.normalizeTaxType(_str(json['taxTyCd'], 'B')),
+        taxTyNm: _str(json['taxTyNm']),
+        taxRt: _asDouble(json['taxRt']),
         ttCatCd: _str(json['ttCatCd']),
         taxblAmt: _asDouble(json['taxblAmt']),
         taxAmt: _asDouble(json['taxAmt']),
@@ -501,6 +981,8 @@ class SaleItem {
         'dcRt': dcRt,
         'dcAmt': dcAmt,
         'taxTyCd': taxTyCd,
+        'taxTyNm': taxTyNm,
+        'taxRt': taxRt,
         'ttCatCd': ttCatCd,
         'taxblAmt': taxblAmt,
         'taxAmt': taxAmt,
@@ -558,7 +1040,13 @@ class Sale {
   String custBhfId;
   String salesTyCd;
   String rcptTyCd;
+  String rcptTyNm;
   String pmtTyCd;
+  String pmtTyNm;
+  String currencyCd;
+  String currencyNm;
+  String currencySymbol;
+  int currencyPrecision;
   String salesSttsCd;
   String salesDt;
   String cfmDt;
@@ -602,7 +1090,13 @@ class Sale {
     this.custBhfId = '00',
     this.salesTyCd = 'N',
     this.rcptTyCd = 'S',
+    this.rcptTyNm = '',
     this.pmtTyCd = '01',
+    this.pmtTyNm = '',
+    this.currencyCd = 'RWF',
+    this.currencyNm = '',
+    this.currencySymbol = 'RWF',
+    this.currencyPrecision = 2,
     this.salesSttsCd = '01',
     this.salesDt = '',
     this.cfmDt = '',
@@ -644,6 +1138,24 @@ class Sale {
   bool get isCanceled => salesSttsCd == '04';
   bool get isRefunded => salesSttsCd == '05';
 
+  String get receiptTypeDisplay =>
+      rcptTyNm.trim().isEmpty ? receiptTypeLabel(rcptTyCd) : rcptTyNm.trim();
+
+  String get paymentTypeDisplay =>
+      pmtTyNm.trim().isEmpty ? paymentTypeLabel(pmtTyCd) : pmtTyNm.trim();
+
+  String get effectiveCurrencyCode =>
+      currencyCd.trim().isEmpty ? 'RWF' : currencyCd.trim().toUpperCase();
+
+  String get effectiveCurrencyName =>
+      currencyNm.trim().isEmpty ? 'Rwandan Franc' : currencyNm.trim();
+
+  String get effectiveCurrencySymbol =>
+      currencySymbol.trim().isEmpty ? effectiveCurrencyCode : currencySymbol.trim();
+
+  int get effectiveCurrencyPrecision =>
+      currencyPrecision < 0 ? 2 : currencyPrecision;
+
   String get statusLabel {
     if (isCreditNote) return 'Credit Note';
     return switch (salesSttsCd) {
@@ -658,12 +1170,21 @@ class Sale {
 
   String get rateLabel {
     if (items.isEmpty) return '—';
-    final hasStandard =
-        items.any((item) => TaxEngine.normalizeTaxType(item.taxTyCd) == 'B');
-    final hasOther =
-        items.any((item) => TaxEngine.normalizeTaxType(item.taxTyCd) != 'B');
-    if (hasStandard && hasOther) return 'Mixed';
-    return hasStandard ? '18%' : '0%';
+    final rates = <double>{};
+    for (final item in items) {
+      final normalized = TaxEngine.normalizeTaxType(item.taxTyCd);
+      final hasSnapshot = item.taxTyNm.trim().isNotEmpty || item.taxRt > 0;
+      final rate = hasSnapshot
+          ? item.taxRt
+          : (normalized == 'B' ? 18.0 : 0.0);
+      rates.add(rate);
+    }
+    if (rates.length > 1) return 'Mixed';
+    final rate = rates.first;
+    final text = rate == rate.roundToDouble()
+        ? rate.toInt().toString()
+        : rate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    return '$text%';
   }
 
   double get netAmt => TaxEngine.round2(totAmt - totTaxAmt);
@@ -682,7 +1203,15 @@ class Sale {
         custBhfId: _str(json['custBhfId'], '00'),
         salesTyCd: _str(json['salesTyCd'], 'N'),
         rcptTyCd: _str(json['rcptTyCd'], 'S'),
+        rcptTyNm: _str(json['rcptTyNm']),
         pmtTyCd: _str(json['pmtTyCd'], '01'),
+        pmtTyNm: _str(json['pmtTyNm']),
+        currencyCd: _str(json['currencyCd'], 'RWF'),
+        currencyNm: _str(json['currencyNm']),
+        currencySymbol: _str(json['currencySymbol'], 'RWF'),
+        currencyPrecision: json.containsKey('currencyPrecision')
+            ? _asInt(json['currencyPrecision'])
+            : 2,
         salesSttsCd: _str(json['salesSttsCd'], '01'),
         salesDt: _str(json['salesDt']),
         cfmDt: _str(json['cfmDt']),
@@ -730,7 +1259,13 @@ class Sale {
         'custBhfId': custBhfId,
         'salesTyCd': salesTyCd,
         'rcptTyCd': rcptTyCd,
+        'rcptTyNm': rcptTyNm,
         'pmtTyCd': pmtTyCd,
+        'pmtTyNm': pmtTyNm,
+        'currencyCd': currencyCd,
+        'currencyNm': currencyNm,
+        'currencySymbol': currencySymbol,
+        'currencyPrecision': currencyPrecision,
         'salesSttsCd': salesSttsCd,
         'salesDt': salesDt,
         'cfmDt': cfmDt,
@@ -959,38 +1494,54 @@ class StorageLocation {
     required this.id,
     this.parentId,
     required this.name,
+    this.code = '',
+    this.description = '',
+    this.address = '',
     required this.levelType,
     this.colorHex = '',
     this.colorName = '',
     this.sortOrder = 0,
+    this.isActive = true,
   });
 
   final String id;
   final String? parentId;
   final String name;
+  final String code;
+  final String description;
+  final String address;
   final StorageLevel levelType;
   final String colorHex;
   final String colorName;
   final int sortOrder;
+  final bool isActive;
 
   StorageLocation copyWith({
     String? id,
     String? parentId,
     bool clearParent = false,
     String? name,
+    String? code,
+    String? description,
+    String? address,
     StorageLevel? levelType,
     String? colorHex,
     String? colorName,
     int? sortOrder,
+    bool? isActive,
   }) {
     return StorageLocation(
       id: id ?? this.id,
       parentId: clearParent ? null : (parentId ?? this.parentId),
       name: name ?? this.name,
+      code: code ?? this.code,
+      description: description ?? this.description,
+      address: address ?? this.address,
       levelType: levelType ?? this.levelType,
       colorHex: colorHex ?? this.colorHex,
       colorName: colorName ?? this.colorName,
       sortOrder: sortOrder ?? this.sortOrder,
+      isActive: isActive ?? this.isActive,
     );
   }
 
@@ -1000,20 +1551,28 @@ class StorageLocation {
             ? null
             : _str(json['parentId']).trim(),
         name: _str(json['name']),
+        code: _str(json['code']),
+        description: _str(json['description']),
+        address: _str(json['address']),
         levelType: StorageLevelInfo.parse(_str(json['levelType'])),
         colorHex: _str(json['colorHex']).trim(),
         colorName: _str(json['colorName']).trim(),
         sortOrder: _asInt(json['sortOrder']),
+        isActive: json.containsKey('isActive') ? _asBool(json['isActive']) : true,
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'parentId': parentId,
         'name': name,
+        'code': code,
+        'description': description,
+        'address': address,
         'levelType': levelType.name,
         'colorHex': colorHex,
         'colorName': colorName,
         'sortOrder': sortOrder,
+        'isActive': isActive,
       };
 }
 

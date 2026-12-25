@@ -1355,7 +1355,12 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          formatMoney(item.dftPrc),
+                          formatMoney(
+                            item.dftPrc,
+                            currencySymbol: store.defaultCurrency.symbol,
+                            decimalDigits:
+                                store.defaultCurrency.decimalPrecision,
+                          ),
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,

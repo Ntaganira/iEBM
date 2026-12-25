@@ -12,27 +12,39 @@ import '../../shared/widgets/ui.dart';
 import '../customers/customer_picker.dart';
 import '../invoices/invoice_preview_screen.dart';
 import '../locations/location_common.dart';
-import '../locations/location_picker_dialog.dart';
 import 'product_price_dialog.dart';
 
-const _categories = [
-  'All',
-  'Food & Beverage',
-  'Electronics',
-  'Household',
-  'Others',
-];
-const _paymentMethods = <({String code, String label, IconData icon})>[
-  (code: '01', label: 'Cash', icon: Icons.payments_outlined),
-  (code: '03', label: 'Bank Transfer', icon: Icons.account_balance_outlined),
-  (code: '05', label: 'Bank Card', icon: Icons.credit_card_rounded),
-  (code: '04', label: 'Mobile Money', icon: Icons.phone_iphone_rounded),
-];
 const _cartHeadStyle = TextStyle(
   fontSize: 11,
   fontWeight: FontWeight.w700,
   color: AppColors.muted,
 );
+
+IconData _paymentIcon(String iconName, String name) {
+  final key = iconName.trim().toLowerCase();
+  final label = name.trim().toLowerCase();
+  if (key == 'payments' || key == 'cash' || label.contains('cash')) {
+    return Icons.payments_outlined;
+  }
+  if (key == 'schedule' || key == 'credit' || label.contains('credit')) {
+    return Icons.schedule_rounded;
+  }
+  if (key == 'account_balance' ||
+      key == 'bank' ||
+      label.contains('bank') ||
+      label.contains('cheque')) {
+    return Icons.account_balance_outlined;
+  }
+  if (key == 'phone_iphone' ||
+      key == 'mobile' ||
+      label.contains('mobile')) {
+    return Icons.phone_iphone_rounded;
+  }
+  if (key == 'credit_card' || key == 'card' || label.contains('card')) {
+    return Icons.credit_card_rounded;
+  }
+  return Icons.payments_outlined;
+}
 
 String _emojiFor(String name) {
   final n = name.toLowerCase();
@@ -57,49 +69,25 @@ String _emojiFor(String name) {
   return '📦';
 }
 
-String _categoryFor(String name) {
-  final n = name.toLowerCase();
-  if (n.contains('charger') ||
-      n.contains('phone') ||
-      n.contains('cable') ||
-      n.contains('solar') ||
-      n.contains('battery') ||
-      n.contains('electronic')) {
-    return 'Electronics';
-  }
-  if (n.contains('soap') ||
-      n.contains('detergent') ||
-      n.contains('clean') ||
-      n.contains('tissue') ||
-      n.contains('towel')) {
-    return 'Household';
-  }
-  if (n.contains('oil') ||
-      n.contains('water') ||
-      n.contains('milk') ||
-      n.contains('coffee') ||
-      n.contains('flour') ||
-      n.contains('sugar') ||
-      n.contains('rice') ||
-      n.contains('bread') ||
-      n.contains('juice') ||
-      n.contains('tea') ||
-      n.contains('salt') ||
-      n.contains('apple') ||
-      n.contains('banana') ||
-      n.contains('tomato') ||
-      n.contains('onion') ||
-      n.contains('potato') ||
-      n.contains('food')) {
-    return 'Food & Beverage';
-  }
-  return 'Others';
-}
-
 String _qtyText(double value) {
   if (value == value.roundToDouble()) return value.toInt().toString();
   return value.toString();
 }
+
+String _rateText(double rate) {
+  final rounded = rate.roundToDouble();
+  return (rate - rounded).abs() < 0.0001
+      ? rounded.toInt().toString()
+      : rate.toStringAsFixed(2);
+}
+
+String _money(num value, Currency currency, {bool withCurrency = false}) =>
+    formatMoney(
+      value,
+      withCurrency: withCurrency,
+      currencySymbol: currency.symbol,
+      decimalDigits: currency.decimalPrecision,
+    );
 
 /// Touch-friendly counter screen: product browser on the left, current cart
 /// and checkout on the right. Mirrors the Smart Invoice POS mockup.
@@ -120,7 +108,7 @@ class PosPageState extends State<PosPage> {
   final List<SaleDraft> _drafts = [];
 
   String _custNo = '';
-  String _category = 'All';
+  String? _categoryId;
   String _query = '';
   String? _locationFilterId;
   String? _colorFilterHex;
@@ -183,18 +171,6 @@ class PosPageState extends State<PosPage> {
     _scheduleProductSearch();
   }
 
-  Future<void> _pickLocationFilter() async {
-    final picked = await showDialog<StorageLocation>(
-      context: context,
-      builder: (_) => LocationPickerDialog(
-        selectedId: _locationFilterId,
-        title: 'Filter by Storage Location',
-      ),
-    );
-    if (!mounted || picked == null) return;
-    _setLocationFilter(picked.id);
-  }
-
   void _setColorFilter(String? hex) {
     final normalized = hex?.trim().toUpperCase();
     if (_colorFilterHex == normalized) return;
@@ -213,8 +189,23 @@ class PosPageState extends State<PosPage> {
     return null;
   }
 
+  String? _selectedCategoryId(AppStore store) {
+    final id = _categoryId;
+    if (id == null) return null;
+    return store.activeProductCategories.any((category) => category.id == id)
+        ? id
+        : null;
+  }
+
+  String _selectedPaymentCode(AppStore store) {
+    final methods = store.activePaymentMethods;
+    if (methods.any((method) => method.code == _pmtTyCd)) return _pmtTyCd;
+    return methods.isEmpty ? '' : methods.first.code;
+  }
+
   List<Item> _visibleItems(AppStore store, List<Item> items) {
     final needle = _query.trim().toLowerCase();
+    final categoryId = _selectedCategoryId(store);
     final byCode = <String, Item>{
       for (final item in items) item.itemCd.toLowerCase(): item,
     };
@@ -228,7 +219,7 @@ class PosPageState extends State<PosPage> {
         : items;
     return source.where((item) {
       if (!item.useYn) return false;
-      if (_category != 'All' && _categoryFor(item.itemNm) != _category) {
+      if (categoryId != null && item.categoryId != categoryId) {
         return false;
       }
       if (_locationFilterId != null &&
@@ -391,17 +382,29 @@ class PosPageState extends State<PosPage> {
       showAppSnack(context, 'Add a customer before issuing an invoice.');
       return;
     }
+    final paymentCode = _selectedPaymentCode(store);
+    if (paymentCode.isEmpty) {
+      showAppSnack(
+        context,
+        'No active payment method is available. Enable one in POS Configuration.',
+      );
+      return;
+    }
     final sale = store.createSale(
       customer: customer,
       drafts: List<SaleDraft>.of(_drafts),
-      pmtTyCd: _pmtTyCd,
+      pmtTyCd: paymentCode,
     );
     setState(() => _drafts.clear());
     await openInvoicePreview(context, sale);
     if (!mounted) return;
     showAppSnack(
       context,
-      'Invoice #${sale.invcNo} issued — ${formatMoney(sale.totAmt)}.',
+      'Invoice #${sale.invcNo} issued — ${formatMoney(
+        sale.totAmt,
+        currencySymbol: sale.effectiveCurrencySymbol,
+        decimalDigits: sale.effectiveCurrencyPrecision,
+      )}.',
     );
   }
 
@@ -449,40 +452,78 @@ class PosPageState extends State<PosPage> {
     );
   }
 
-  Widget _buildLocationColorFilters(AppStore store) {
-    final colors = store.availableLocationColors();
-    final locationLabel = _locationFilterId == null
-        ? 'Choose location...'
-        : store.locationPathLabel(_locationFilterId);
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _CategoryChip(
-          label: 'All locations',
-          selected: _locationFilterId == null,
-          onTap: () => _setLocationFilter(null),
-        ),
-        _CategoryChip(
-          label: locationLabel,
-          selected: _locationFilterId != null,
-          onTap: () => unawaited(_pickLocationFilter()),
-        ),
-        const SizedBox(width: 2),
-        _CategoryChip(
-          label: 'All colors',
-          selected: _colorFilterHex == null,
-          onTap: () => _setColorFilter(null),
-        ),
-        for (final color in colors)
-          _ColorFilterChip(
-            label: color.name,
-            color: parseLocationColor(color.hex),
-            selected: _colorFilterHex == color.hex.toUpperCase(),
-            onTap: () => _setColorFilter(color.hex),
+  Widget _buildLocationFilter(AppStore store, bool shortHints) {
+    final locations = [...store.storageLocations]
+      ..sort(
+        (a, b) => store
+            .locationPathLabel(a.id)
+            .toLowerCase()
+            .compareTo(store.locationPathLabel(b.id).toLowerCase()),
+      );
+    final selectedLocationId = _locationFilterId != null &&
+            locations.any((location) => location.id == _locationFilterId)
+        ? _locationFilterId
+        : null;
+    return AppFilterSelect<String>(
+      allLabel: 'All locations',
+      isAll: _locationFilterId == null,
+      onAll: () => _setLocationFilter(null),
+      value: selectedLocationId,
+      hint: shortHints ? 'Location' : 'Choose location...',
+      dropdownKey: const ValueKey('pos-location-filter'),
+      allKey: const ValueKey('pos-location-all'),
+      items: [
+        for (final location in locations)
+          DropdownMenuItem<String?>(
+            value: location.id,
+            child: Text(
+              store.locationPathLabel(location.id),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
       ],
+      onChanged: (value) => _setLocationFilter(value),
+    );
+  }
+
+  Widget _buildColorFilter(AppStore store, bool shortHints) {
+    final colors = store.availableLocationColors();
+    String? selectedHex;
+    for (final color in colors) {
+      if (color.hex.toUpperCase() == _colorFilterHex) {
+        selectedHex = color.hex.toUpperCase();
+        break;
+      }
+    }
+    return AppFilterSelect<String>(
+      allLabel: 'All colors',
+      isAll: _colorFilterHex == null,
+      onAll: () => _setColorFilter(null),
+      value: selectedHex,
+      hint: shortHints ? 'Color' : 'Choose Color...',
+      dropdownKey: const ValueKey('pos-color-filter'),
+      allKey: const ValueKey('pos-color-all'),
+      items: [
+        for (final color in colors)
+          DropdownMenuItem<String?>(
+            value: color.hex.toUpperCase(),
+            child: Row(
+              children: [
+                LocationColorDot(color: parseLocationColor(color.hex), size: 9),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    color.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      onChanged: (value) => _setColorFilter(value),
     );
   }
 
@@ -498,43 +539,102 @@ class PosPageState extends State<PosPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: double.infinity,
-            child: AppInput(
-              controller: _searchController,
-              focusNode: _searchFocus,
-              hint: 'Search by barcode, code, name or keywords...',
-              prefixIcon: Icons.search_rounded,
-              suffix: IconButton(
-                tooltip: 'Scan barcode or label',
-                onPressed: widget.onScan,
-                icon: const Icon(
-                  Icons.qr_code_scanner_rounded,
-                  size: 19,
-                  color: AppColors.navy,
-                ),
-              ),
-              onChanged: _onProductSearchChanged,
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 420;
+              return Row(
+                children: [
+                  Expanded(
+                    child: AppInput(
+                      controller: _searchController,
+                      focusNode: _searchFocus,
+                      hint: 'Search by barcode, code, name or keywords...',
+                      prefixIcon: Icons.search_rounded,
+                      onChanged: _onProductSearchChanged,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Tooltip(
+                    message: 'Scan barcode or label',
+                    child: FilledButton.icon(
+                      key: const ValueKey('pos-scan-search-button'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 12 : 16,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: widget.onScan,
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                      label: const Text('Scan / Search'),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final category in _categories)
-                _CategoryChip(
-                  label: category,
-                  selected: _category == category,
-                  onTap: () => setState(() {
-                    _category = category;
-                    _page = 0;
-                  }),
-                ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 640;
+              final shortHints = constraints.maxWidth < 760;
+              final categories = store.activeProductCategories;
+              final selectedCategoryId = _selectedCategoryId(store);
+              final categoryFilter = AppFilterSelect<String>(
+                allLabel: 'All',
+                isAll: selectedCategoryId == null,
+                onAll: () => setState(() {
+                  _categoryId = null;
+                  _page = 0;
+                }),
+                value: selectedCategoryId,
+                hint: shortHints ? 'Category' : 'Choose Category...',
+                dropdownKey: const ValueKey('pos-category-filter'),
+                allKey: const ValueKey('pos-category-all'),
+                items: [
+                  for (final category in categories)
+                    DropdownMenuItem<String?>(
+                      value: category.id,
+                      child: Text(
+                        category.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) => setState(() {
+                  _categoryId = value;
+                  _page = 0;
+                }),
+              );
+              final locationFilter = _buildLocationFilter(
+                store,
+                shortHints,
+              );
+              final colorFilter = _buildColorFilter(store, shortHints);
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    categoryFilter,
+                    const SizedBox(height: 8),
+                    locationFilter,
+                    const SizedBox(height: 8),
+                    colorFilter,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: categoryFilter),
+                  const SizedBox(width: 10),
+                  Expanded(flex: 2, child: locationFilter),
+                  const SizedBox(width: 10),
+                  Expanded(flex: 2, child: colorFilter),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 10),
-          _buildLocationColorFilters(store),
           const SizedBox(height: 14),
           if (pageItems.isEmpty)
             const EmptyState(
@@ -609,6 +709,9 @@ class PosPageState extends State<PosPage> {
   Widget _buildCartCard(SaleTaxSummary summary) {
     final store = StoreScope.of(context);
     final customer = _selectedCustomer(store);
+    final currency = store.defaultCurrency;
+    final paymentMethods = store.activePaymentMethods;
+    final selectedPayment = _selectedPaymentCode(store);
     final itemCount = _drafts.fold<double>(0, (sum, draft) => sum + draft.qty);
     final countLabel = itemCount == 1 ? 'item' : 'items';
 
@@ -759,7 +862,7 @@ class PosPageState extends State<PosPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _totals(summary),
+                _totals(summary, store, currency),
                 const SizedBox(height: 14),
                 const Text(
                   'Payment Method',
@@ -770,26 +873,44 @@ class PosPageState extends State<PosPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = constraints.maxWidth < 340 ? 2 : 4;
-                    const spacing = 8.0;
-                    final itemWidth =
-                        (constraints.maxWidth - spacing * (columns - 1)) /
-                            columns;
-                    return Wrap(
-                      spacing: spacing,
-                      runSpacing: spacing,
-                      children: [
-                        for (final method in _paymentMethods)
-                          SizedBox(
-                            width: itemWidth,
-                            child: _paymentButton(method),
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                if (paymentMethods.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceTint,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Text(
+                      'No active payment methods. Enable one in POS Configuration before checkout.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                        height: 1.4,
+                      ),
+                    ),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth < 340 ? 2 : 4;
+                      const spacing = 8.0;
+                      final itemWidth =
+                          (constraints.maxWidth - spacing * (columns - 1)) /
+                              columns;
+                      return Wrap(
+                        spacing: spacing,
+                        runSpacing: spacing,
+                        children: [
+                          for (final method in paymentMethods)
+                            SizedBox(
+                              width: itemWidth,
+                              child: _paymentButton(method, selectedPayment),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -814,7 +935,9 @@ class PosPageState extends State<PosPage> {
                           foregroundColor:
                               const WidgetStatePropertyAll(Colors.white),
                         ),
-                        onPressed: _drafts.isEmpty ? null : _issueInvoice,
+                        onPressed: _drafts.isEmpty || paymentMethods.isEmpty
+                            ? null
+                            : _issueInvoice,
                         icon: const Icon(
                           Icons.check_circle_outline_rounded,
                           size: 18,
@@ -914,10 +1037,14 @@ class PosPageState extends State<PosPage> {
   }
 
   Widget _cartLine(int index, bool compact) {
+    final store = StoreScope.of(context);
+    final currency = store.defaultCurrency;
     final draft = _drafts[index];
     final line = draft.line;
-    final vatLabel =
-        TaxEngine.normalizeTaxType(draft.item.taxTyCd) == 'B' ? '18%' : '0%';
+    final normalTax = TaxEngine.normalizeTaxType(draft.item.taxTyCd);
+    final taxCategory = store.taxCategoryByCode(normalTax);
+    final rate = taxCategory?.taxRate ?? (normalTax == 'B' ? 18.0 : 0.0);
+    final vatLabel = '${_rateText(rate)}%';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -1007,7 +1134,7 @@ class PosPageState extends State<PosPage> {
                         children: [
                           Flexible(
                             child: Text(
-                              formatMoney(draft.price, withCurrency: false),
+                              _money(draft.price, currency),
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.ellipsis,
@@ -1030,14 +1157,14 @@ class PosPageState extends State<PosPage> {
             )
           else
             _cartCell(
-              formatMoney(draft.price, withCurrency: false),
+              _money(draft.price, currency),
               flex: 15,
             ),
           if (!compact)
             _cartCell(draft.discountRate.toStringAsFixed(2), flex: 11),
           _cartCell(vatLabel, flex: 9),
           _cartCell(
-            formatMoney(line.totAmt, withCurrency: false),
+            _money(line.totAmt, currency),
             flex: 15,
             style: const TextStyle(
               fontSize: 12.5,
@@ -1064,7 +1191,11 @@ class PosPageState extends State<PosPage> {
     );
   }
 
-  Widget _totals(SaleTaxSummary summary) {
+  Widget _totals(SaleTaxSummary summary, AppStore store, Currency currency) {
+    final standardTax = store.taxCategoryByCode('B');
+    final vatLabel = standardTax == null
+        ? 'VAT'
+        : 'VAT (${_rateText(standardTax.taxRate)}%)';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -1074,9 +1205,15 @@ class PosPageState extends State<PosPage> {
       ),
       child: Column(
         children: [
-          _totalRow('Subtotal', formatMoney(summary.totNetAmt)),
+          _totalRow(
+            'Subtotal',
+            _money(summary.totNetAmt, currency, withCurrency: true),
+          ),
           const SizedBox(height: 6),
-          _totalRow('VAT (18%)', formatMoney(summary.totTaxAmt)),
+          _totalRow(
+            vatLabel,
+            _money(summary.totTaxAmt, currency, withCurrency: true),
+          ),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1097,7 +1234,7 @@ class PosPageState extends State<PosPage> {
                   ),
                 ),
                 Text(
-                  formatMoney(summary.totAmt),
+                  _money(summary.totAmt, currency, withCurrency: true),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -1138,9 +1275,10 @@ class PosPageState extends State<PosPage> {
     );
   }
 
-  Widget _paymentButton(({String code, String label, IconData icon}) method) {
-    final selected = _pmtTyCd == method.code;
+  Widget _paymentButton(PaymentMethod method, String selectedCode) {
+    final selected = selectedCode == method.code;
     return InkWell(
+      key: ValueKey('pos-payment-${method.code}'),
       onTap: () => setState(() => _pmtTyCd = method.code),
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
@@ -1158,13 +1296,13 @@ class PosPageState extends State<PosPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              method.icon,
+              _paymentIcon(method.iconName, method.name),
               size: 20,
               color: selected ? Colors.white : AppColors.navy,
             ),
             const SizedBox(height: 4),
             Text(
-              method.label,
+              method.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1275,7 +1413,11 @@ class _ProductCard extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               Text(
-                formatMoney(item.dftPrc),
+                _money(
+                  item.dftPrc,
+                  store.defaultCurrency,
+                  withCurrency: true,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -1293,96 +1435,6 @@ class _ProductCard extends StatelessWidget {
                   maxWidth: 150,
                 ),
               ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.navy : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
-        side: BorderSide(color: selected ? AppColors.navy : AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.text,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ColorFilterChip extends StatelessWidget {
-  const _ColorFilterChip({
-    required this.label,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final foreground = selected ? Colors.white : AppColors.text;
-    return Material(
-      color: selected ? color : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
-        side: BorderSide(color: selected ? color : AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LocationColorDot(
-                color: color,
-                size: 9,
-                borderColor: selected ? Colors.white : color,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: foreground,
-                ),
-              ),
             ],
           ),
         ),

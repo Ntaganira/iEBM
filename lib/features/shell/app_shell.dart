@@ -14,6 +14,7 @@ import '../../shared/widgets/ui.dart';
 import '../customers/customers_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../environment/environment_pages.dart';
+import '../environment/pos_configuration_page.dart';
 import '../items/items_page.dart';
 import '../locations/locations_page.dart';
 import '../operations/operations_pages.dart';
@@ -169,6 +170,20 @@ class _AppShellState extends State<AppShell> {
     _scaffoldKey.currentState?.closeDrawer();
   }
 
+  Future<void> _confirmSignOut() async {
+    final store = StoreScope.of(context);
+    final ok = await confirmDialog(
+      context,
+      title: 'Sign out?',
+      message:
+          'You will be returned to the sign-in screen. Make sure your work is saved before signing out.',
+      confirmLabel: 'Sign Out',
+      destructive: true,
+    );
+    if (!mounted || !ok) return;
+    store.logout();
+  }
+
   Widget _page() => switch (_section) {
         AppSection.dashboard => DashboardPage(
             onOpenSales: () => _go(AppSection.sales),
@@ -180,7 +195,10 @@ class _AppShellState extends State<AppShell> {
           ),
         AppSection.users => UsersPage(key: _usersKey),
         AppSection.changePassword => const ChangePasswordPage(),
-        AppSection.settings => const SettingsPage(),
+        AppSection.settings => SettingsPage(
+            onOpenPosConfig: () => _go(AppSection.posConfig),
+          ),
+        AppSection.posConfig => const PosConfigurationPage(),
         AppSection.codes => CodesPage(key: _codesKey),
         AppSection.items => ItemsPage(
             key: _itemsKey,
@@ -213,18 +231,11 @@ class _AppShellState extends State<AppShell> {
     final store = StoreScope.of(context);
     final pendingSales = store.pendingVsdcCount;
     final topActions = switch (_section) {
-      AppSection.pos => [
-          TopBarAction(
-            icon: Icons.qr_code_scanner_rounded,
-            label: 'Scan / Search',
-            style: TopBarActionStyle.filled,
-            tooltip: 'Scan a barcode or label, or search products',
-            onPressed: () => unawaited(_openScanDialog(target: ScanTarget.pos)),
-          ),
-        ],
+      AppSection.pos ||
       AppSection.dashboard ||
       AppSection.changePassword ||
       AppSection.settings ||
+      AppSection.posConfig ||
       AppSection.imports ||
       AppSection.stock =>
         const <TopBarAction>[],
@@ -237,13 +248,6 @@ class _AppShellState extends State<AppShell> {
           ),
         ],
       AppSection.items => [
-          TopBarAction(
-            icon: Icons.qr_code_scanner_rounded,
-            label: 'Scan / Search',
-            tooltip: 'Scan a barcode or label, or search products',
-            onPressed: () =>
-                unawaited(_openScanDialog(target: ScanTarget.inventory)),
-          ),
           TopBarAction(
             icon: Icons.add_rounded,
             label: 'New Item',
@@ -340,6 +344,9 @@ class _AppShellState extends State<AppShell> {
                       showMenuButton: !desktop,
                       onMenu: () => _scaffoldKey.currentState?.openDrawer(),
                       actions: topActions,
+                      user: store.currentUser,
+                      tin: store.settings.tin,
+                      onSignOut: () => unawaited(_confirmSignOut()),
                     ),
                     Expanded(
                       child: KeyedSubtree(
@@ -382,33 +389,8 @@ class _Sidebar extends StatelessWidget {
   final ValueChanged<AppSection> onSelect;
   final VoidCallback onToggleEnv;
 
-  Future<void> _confirmSignOut(BuildContext context) async {
-    final store = StoreScope.of(context);
-    final ok = await confirmDialog(
-      context,
-      title: 'Sign out?',
-      message:
-          'You will be returned to the sign-in screen. Make sure your work is saved before signing out.',
-      confirmLabel: 'Sign Out',
-      destructive: true,
-    );
-    if (!context.mounted || !ok) return;
-    store.logout();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
-    final user = store.currentUser;
-    final signOut = IconButton(
-      tooltip: 'Sign out',
-      onPressed: () => _confirmSignOut(context),
-      icon: const Icon(Icons.logout_rounded, size: 18, color: Colors.white60),
-      splashRadius: 18,
-      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-      padding: EdgeInsets.zero,
-    );
-
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -612,6 +594,11 @@ class _Sidebar extends StatelessWidget {
                                 onTap: () => onSelect(AppSection.settings),
                               ),
                               _SubNavTile(
+                                label: 'POS Configuration',
+                                active: section == AppSection.posConfig,
+                                onTap: () => onSelect(AppSection.posConfig),
+                              ),
+                              _SubNavTile(
                                 label: 'Currency Management',
                                 active: section == AppSection.codes,
                                 onTap: () => onSelect(AppSection.codes),
@@ -623,62 +610,6 @@ class _Sidebar extends StatelessWidget {
                   ],
                 ),
               ),
-              if (user != null)
-                Container(
-                  margin: EdgeInsets.all(expanded ? 12 : 8),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: expanded ? 10 : 4,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                  ),
-                  child: expanded
-                      ? Row(
-                          children: [
-                            _UserAvatar(name: user.userNm),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    user.userNm,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'TIN ${store.settings.tin}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            signOut,
-                          ],
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _UserAvatar(name: user.userNm),
-                            const SizedBox(height: 4),
-                            signOut,
-                          ],
-                        ),
-                ),
             ],
           );
         },
@@ -922,6 +853,9 @@ class _TopBar extends StatefulWidget {
     required this.showMenuButton,
     required this.onMenu,
     required this.actions,
+    required this.user,
+    required this.tin,
+    required this.onSignOut,
   });
 
   final String title;
@@ -929,6 +863,9 @@ class _TopBar extends StatefulWidget {
   final bool showMenuButton;
   final VoidCallback onMenu;
   final List<TopBarAction> actions;
+  final AppUser? user;
+  final String tin;
+  final VoidCallback onSignOut;
 
   @override
   State<_TopBar> createState() => _TopBarState();
@@ -1001,7 +938,14 @@ class _TopBarState extends State<_TopBar> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final menuWidth = widget.showMenuButton ? 48.0 : 0.0;
-          final available = constraints.maxWidth - menuWidth;
+          final showProfile = widget.user != null;
+          final showProfileDetails = constraints.maxWidth >= 840;
+          final profileWidth = showProfile
+              ? (showProfileDetails ? 216.0 : 82.0)
+              : 0.0;
+          final profileGap = showProfile ? 12.0 : 0.0;
+          final available =
+              constraints.maxWidth - menuWidth - profileWidth - profileGap;
           final actionsWidth = widget.actions.fold<double>(
                 0,
                 (sum, action) => sum + action.label.length * 7.0 + 50,
@@ -1010,7 +954,7 @@ class _TopBarState extends State<_TopBar> {
           final inlineActions =
               widget.actions.isNotEmpty && available >= actionsWidth + 200;
           final showOverflow = widget.actions.isNotEmpty && !inlineActions;
-          final showClock = widget.actions.isEmpty && constraints.maxWidth >= 420;
+          final showClock = widget.actions.isEmpty && available >= 520;
           final narrow = constraints.maxWidth < 480;
 
           return Row(
@@ -1142,10 +1086,111 @@ class _TopBarState extends State<_TopBar> {
                   ),
                 ),
               ],
+              if (widget.user != null) ...[
+                SizedBox(width: profileGap),
+                SizedBox(
+                  width: profileWidth,
+                  child: _TopBarUser(
+                    user: widget.user!,
+                    tin: widget.tin,
+                    showDetails: showProfileDetails,
+                    onSignOut: widget.onSignOut,
+                  ),
+                ),
+              ],
             ],
           );
         },
       ),
+    );
+  }
+}
+
+class _TopBarUser extends StatelessWidget {
+  const _TopBarUser({
+    required this.user,
+    required this.tin,
+    required this.showDetails,
+    required this.onSignOut,
+  });
+
+  final AppUser user;
+  final String tin;
+  final bool showDetails;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final signOut = SizedBox(
+      width: 32,
+      height: 32,
+      child: IconButton(
+        tooltip: 'Sign out',
+        onPressed: onSignOut,
+        icon: const Icon(
+          Icons.logout_rounded,
+          size: 18,
+          color: AppColors.muted,
+        ),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        style: IconButton.styleFrom(
+          minimumSize: const Size(32, 32),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+    );
+    return Container(
+      key: const ValueKey('topbar-user-profile'),
+      height: 48,
+      padding: EdgeInsets.fromLTRB(showDetails ? 8 : 6, 5, 4, 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F7FA),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: showDetails
+          ? Row(
+              children: [
+                _UserAvatar(name: user.userNm),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user.userNm,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.text,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        'TIN $tin',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 2),
+                signOut,
+              ],
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [_UserAvatar(name: user.userNm), signOut],
+            ),
     );
   }
 }

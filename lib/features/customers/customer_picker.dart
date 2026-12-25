@@ -112,6 +112,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   final TextEditingController _tel = TextEditingController();
   final TextEditingController _email = TextEditingController();
   final TextEditingController _adrs = TextEditingController();
+  String _custTypeId = '';
   bool _creating = false;
   String? _formError;
 
@@ -141,6 +142,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   }
 
   void _startCreate(String query) {
+    final store = StoreScope.of(context);
     final trimmed = query.trim();
     final digits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
     final clean = trimmed.replaceAll(RegExp(r'[\s-]'), '');
@@ -149,6 +151,8 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     _tel.text = '';
     _email.text = '';
     _adrs.text = '';
+    final activeTypes = store.activeCustomerTypes;
+    _custTypeId = activeTypes.isEmpty ? '' : activeTypes.first.id;
     if (trimmed.isNotEmpty) {
       final looksPhone = trimmed.startsWith('+') ||
           (clean.startsWith('0') && clean.length >= 9) ||
@@ -175,6 +179,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
       custNo: store.nextCustomerNo(),
       custTin: tin,
       custNm: _name.text.trim(),
+      custTypeId: _custTypeId,
       adrs: _adrs.text.trim(),
       telNo: _tel.text.trim(),
       email: _email.text.trim(),
@@ -193,7 +198,10 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     final query = _search.text.trim().toLowerCase();
     final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
     final filtered = store.customers
-        .where((customer) => _matches(customer, query, digits))
+        .where(
+          (customer) =>
+              customer.useYn && _matches(customer, query, digits),
+        )
         .toList();
 
     return Dialog(
@@ -209,6 +217,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   }
 
   Widget _buildList(AppStore store, List<Customer> filtered, String query) {
+    final activeCount = store.customers.where((customer) => customer.useYn).length;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,8 +265,8 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
             Expanded(
               child: Text(
                 query.isEmpty
-                    ? '${store.customers.length} customers'
-                    : '${filtered.length} of ${store.customers.length} match',
+                    ? '$activeCount customers'
+                    : '${filtered.length} of $activeCount match',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -324,6 +333,10 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   }
 
   Widget _buildForm() {
+    final store = StoreScope.of(context);
+    final customerTypes = store.activeCustomerTypes;
+    final selectedTypeId =
+        customerTypes.any((type) => type.id == _custTypeId) ? _custTypeId : '';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -385,6 +398,21 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                LabeledField(
+                  label: 'Customer Type',
+                  child: AppDropdown<String>(
+                    key: const ValueKey('customer-picker-type-field'),
+                    value: selectedTypeId,
+                    items: dropdownOptions([
+                      (value: '', label: 'Not assigned'),
+                      for (final type in customerTypes)
+                        (value: type.id, label: type.name),
+                    ]),
+                    onChanged: (value) =>
+                        setState(() => _custTypeId = value ?? ''),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 LabeledField(

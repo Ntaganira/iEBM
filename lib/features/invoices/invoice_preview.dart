@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/tax_engine.dart';
 import 'invoice_document.dart';
 import 'invoice_paper_format.dart';
 
@@ -510,14 +511,14 @@ class _A4InvoicePreview extends StatelessWidget {
           ),
           _tableCell(
             Text(
-              formatMoney(line.unitPrice, withCurrency: false),
+              document.formatAmount(line.unitPrice, withCurrency: false),
               style: _aStyle(size: 10.5),
             ),
           ),
           _tableCell(
             Text(
               line.hasDiscount
-                  ? formatMoney(line.discountAmount, withCurrency: false)
+                  ? document.formatAmount(line.discountAmount, withCurrency: false)
                   : '-',
               style: _aStyle(
                 size: 10.5,
@@ -527,19 +528,19 @@ class _A4InvoicePreview extends StatelessWidget {
           ),
           _tableCell(
             Text(
-              formatMoney(line.taxableAmount, withCurrency: false),
+              document.formatAmount(line.taxableAmount, withCurrency: false),
               style: _aStyle(size: 10.5),
             ),
           ),
           _tableCell(
             Text(
-              formatMoney(line.vatAmount, withCurrency: false),
+              document.formatAmount(line.vatAmount, withCurrency: false),
               style: _aStyle(size: 10.5),
             ),
           ),
           _tableCell(
             Text(
-              formatMoney(line.totalAmount, withCurrency: false),
+              document.formatAmount(line.totalAmount, withCurrency: false),
               style: _aStyle(size: 10.8, weight: FontWeight.w800),
             ),
           ),
@@ -702,7 +703,7 @@ class _A4InvoicePreview extends StatelessWidget {
                         SizedBox(
                           width: 78,
                           child: Text(
-                            formatMoney(
+                            document.formatAmount(
                               bucket.taxableAmount,
                               withCurrency: false,
                             ),
@@ -721,7 +722,7 @@ class _A4InvoicePreview extends StatelessWidget {
                         SizedBox(
                           width: 64,
                           child: Text(
-                            formatMoney(bucket.vatAmount, withCurrency: false),
+                            document.formatAmount(bucket.vatAmount, withCurrency: false),
                             textAlign: TextAlign.right,
                             style: _aStyle(size: 10.3),
                           ),
@@ -740,7 +741,7 @@ class _A4InvoicePreview extends StatelessWidget {
         if (document.hasDiscounts) ...[
           const SizedBox(height: 2),
           Text(
-            'Item discounts applied: ${formatMoney(document.discountsTotal)} (included above).',
+            'Item discounts applied: ${document.formatAmount(document.discountsTotal)} (included above).',
             style: _aStyle(size: 8.8, color: AppColors.muted),
           ),
         ],
@@ -794,17 +795,17 @@ class _A4InvoicePreview extends StatelessWidget {
         children: [
           _totalRow(
             'Subtotal (excl. VAT)',
-            'RWF ${formatMoney(document.subtotalExVat, withCurrency: false)}',
+            document.formatAmount(document.subtotalExVat),
           ),
           if (document.hasDiscounts)
             _totalRow(
               'Discounts (included)',
-              'RWF ${formatMoney(document.discountsTotal, withCurrency: false)}',
+              document.formatAmount(document.discountsTotal),
               muted: true,
             ),
           _totalRow(
             'VAT',
-            'RWF ${formatMoney(document.vatTotal, withCurrency: false)}',
+            document.formatAmount(document.vatTotal),
           ),
           const SizedBox(height: 5),
           Container(height: 0.8, color: AppColors.border),
@@ -833,7 +834,7 @@ class _A4InvoicePreview extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
                     child: Text(
-                      'RWF ${formatMoney(document.grandTotal, withCurrency: false)}',
+                      document.formatAmount(document.grandTotal),
                       style: _aStyle(
                         size: 15,
                         weight: FontWeight.w800,
@@ -955,8 +956,20 @@ class _A4InvoicePreview extends StatelessWidget {
   }
 }
 
-String invoiceRateLabel(String taxCode) =>
-    taxCode == 'B' ? '18%' : (taxCode == 'A' || taxCode == 'C' ? '0%' : '-');
+String invoiceRateLabel(String taxCode, {num? rate}) {
+  final resolved = rate ??
+      switch (TaxEngine.normalizeTaxType(taxCode)) {
+        'B' => 18,
+        'A' || 'C' => 0,
+        _ => null,
+      };
+  if (resolved == null) return '-';
+  final rounded = resolved.roundToDouble();
+  final text = (resolved - rounded).abs() < 0.0001
+      ? rounded.toInt().toString()
+      : resolved.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  return '$text%';
+}
 
 const String _monoFamily = 'monospace';
 const List<String> _monoFallback = ['Courier New', 'Courier'];
@@ -1244,13 +1257,13 @@ class _ThermalInvoicePreview extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '${formatQty(line.quantity)} x ${formatMoney(line.unitPrice, withCurrency: false)}',
+                '${formatQty(line.quantity)} x ${document.formatAmount(line.unitPrice, withCurrency: false)}',
                 style: _tStyle(size: _base),
               ),
             ),
             const SizedBox(width: 6),
             Text(
-              formatMoney(line.totalAmount, withCurrency: false),
+              document.formatAmount(line.totalAmount, withCurrency: false),
               style: _tStyle(size: _base, weight: FontWeight.w700),
             ),
           ],
@@ -1260,7 +1273,7 @@ class _ThermalInvoicePreview extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: _keyValue(
               'Discount',
-              '-${formatMoney(line.discountAmount, withCurrency: false)}',
+              '-${document.formatAmount(line.discountAmount, withCurrency: false)}',
               size: _small,
             ),
           ),
@@ -1270,14 +1283,14 @@ class _ThermalInvoicePreview extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Taxable ${formatMoney(line.taxableAmount, withCurrency: false)}',
+                'Taxable ${document.formatAmount(line.taxableAmount, withCurrency: false)}',
                 style: _tStyle(size: _small),
               ),
             ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'VAT ${formatMoney(line.vatAmount, withCurrency: false)}',
+                'VAT ${document.formatAmount(line.vatAmount, withCurrency: false)}',
                 textAlign: TextAlign.right,
                 style: _tStyle(size: _small),
               ),
@@ -1341,17 +1354,17 @@ class _ThermalInvoicePreview extends StatelessWidget {
       children: [
         _moneyRow(
           'Subtotal (excl. VAT)',
-          'RWF ${formatMoney(document.subtotalExVat, withCurrency: false)}',
+          document.formatAmount(document.subtotalExVat),
         ),
         if (document.hasDiscounts)
           _moneyRow(
             'Discounts (included)',
-            'RWF ${formatMoney(document.discountsTotal, withCurrency: false)}',
+            document.formatAmount(document.discountsTotal),
             size: _small,
           ),
         _moneyRow(
           'VAT',
-          'RWF ${formatMoney(document.vatTotal, withCurrency: false)}',
+          document.formatAmount(document.vatTotal),
         ),
         const SizedBox(height: 3),
         Container(height: 1.2, color: AppColors.text),
@@ -1369,7 +1382,7 @@ class _ThermalInvoicePreview extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'RWF ${formatMoney(document.grandTotal, withCurrency: false)}',
+                  document.formatAmount(document.grandTotal),
                   style: _tStyle(size: _title + 2, weight: FontWeight.w800),
                 ),
               ),
@@ -1405,14 +1418,14 @@ class _ThermalInvoicePreview extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Taxable ${formatMoney(bucket.taxableAmount, withCurrency: false)}',
+                    'Taxable ${document.formatAmount(bucket.taxableAmount, withCurrency: false)}',
                     style: _tStyle(size: _small),
                   ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'VAT ${formatMoney(bucket.vatAmount, withCurrency: false)}',
+                    'VAT ${document.formatAmount(bucket.vatAmount, withCurrency: false)}',
                     textAlign: TextAlign.right,
                     style: _tStyle(size: _small),
                   ),

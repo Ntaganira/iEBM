@@ -68,10 +68,13 @@ class CustomersPageState extends State<CustomersPage> {
     final needle = _searchController.text.trim().toLowerCase();
     final filtered = store.customers.where((customer) {
       if (needle.isEmpty) return true;
+      final typeName =
+          store.customerTypeById(customer.custTypeId)?.name.toLowerCase() ?? '';
       return customer.custNm.toLowerCase().contains(needle) ||
           customer.custTin.toLowerCase().contains(needle) ||
           customer.telNo.toLowerCase().contains(needle) ||
-          customer.email.toLowerCase().contains(needle);
+          customer.email.toLowerCase().contains(needle) ||
+          typeName.contains(needle);
     }).toList();
 
     return SingleChildScrollView(
@@ -113,10 +116,11 @@ class CustomersPageState extends State<CustomersPage> {
                     message: 'Adjust the search or register a new customer.',
                   )
                 : AppTable(
-                    minWidth: 1240,
+                    minWidth: 1360,
                     columns: const [
                       AppTableColumn('No', flex: 0.9),
                       AppTableColumn('Customer', flex: 2.2),
+                      AppTableColumn('Customer Type', flex: 1.35),
                       AppTableColumn('TIN', flex: 1.25),
                       AppTableColumn('Branch', flex: 0.85),
                       AppTableColumn('Address', flex: 2.0),
@@ -131,6 +135,11 @@ class CustomersPageState extends State<CustomersPage> {
                           cells: [
                             appCell(customer.custNo, bold: true),
                             appCell(customer.custNm),
+                            appCell(
+                              store.customerTypeById(customer.custTypeId)?.name ??
+                                  '—',
+                              color: AppColors.muted,
+                            ),
                             appCell(customer.custTin),
                             appCell(customer.custBhfId),
                             appCell(customer.adrs.isEmpty ? '—' : customer.adrs),
@@ -195,6 +204,7 @@ class _CustomerDialogState extends State<_CustomerDialog> {
   late final TextEditingController _adrs;
   late final TextEditingController _tel;
   late final TextEditingController _email;
+  late String _custTypeId;
   late bool _useYn;
   String? _error;
 
@@ -207,6 +217,7 @@ class _CustomerDialogState extends State<_CustomerDialog> {
     _adrs = TextEditingController(text: customer?.adrs ?? '');
     _tel = TextEditingController(text: customer?.telNo ?? '');
     _email = TextEditingController(text: customer?.email ?? '');
+    _custTypeId = customer?.custTypeId ?? '';
     _useYn = customer?.useYn ?? true;
   }
 
@@ -229,6 +240,7 @@ class _CustomerDialogState extends State<_CustomerDialog> {
       custTin: tin,
       custNm: _name.text.trim(),
       custBhfId: widget.customer?.custBhfId ?? '00',
+      custTypeId: _custTypeId,
       adrs: _adrs.text.trim(),
       telNo: _tel.text.trim(),
       email: _email.text.trim(),
@@ -246,6 +258,14 @@ class _CustomerDialogState extends State<_CustomerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final currentType = store.customerTypeById(_custTypeId);
+    final customerTypes = [
+      for (final type in store.activeCustomerTypes) type,
+      if (currentType != null && !currentType.isActive) currentType,
+    ];
+    final selectedTypeId =
+        customerTypes.any((type) => type.id == _custTypeId) ? _custTypeId : '';
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
@@ -292,6 +312,26 @@ class _CustomerDialogState extends State<_CustomerDialog> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      LabeledField(
+                        label: 'Customer Type',
+                        child: AppDropdown<String>(
+                          key: const ValueKey('customer-type-field'),
+                          value: selectedTypeId,
+                          items: dropdownOptions([
+                            (value: '', label: 'Not assigned'),
+                            for (final type in customerTypes)
+                              (
+                                value: type.id,
+                                label: type.isActive
+                                    ? type.name
+                                    : '${type.name} (inactive)',
+                              ),
+                          ]),
+                          onChanged: (value) =>
+                              setState(() => _custTypeId = value ?? ''),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       LabeledField(
