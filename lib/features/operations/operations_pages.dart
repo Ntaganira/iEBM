@@ -5,6 +5,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
+import '../../shared/widgets/vsdc_queue_card.dart';
 
 PillTone _statusTone(String status) {
   final normalized = status.toLowerCase();
@@ -76,6 +77,8 @@ class PurchasesPageState extends State<PurchasesPage> {
             ],
           ),
           const SizedBox(height: 18),
+          const VsdcQueueCard(),
+          const SizedBox(height: 16),
           AppCard(
             padding: EdgeInsets.zero,
             clip: true,

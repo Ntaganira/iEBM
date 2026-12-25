@@ -303,21 +303,26 @@ class _BrandPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final logo = Container(
-      width: compact ? 46 : 58,
-      height: compact ? 46 : 58,
+      width: compact ? 92 : 180,
+      height: compact ? 48 : 112,
+      padding: EdgeInsets.all(compact ? 4 : 8),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(compact ? 12 : 14),
+        borderRadius: BorderRadius.circular(compact ? 12 : 16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
-      child: Text(
-        'RRA',
-        style: TextStyle(
-          color: AppColors.navy,
-          fontWeight: FontWeight.w900,
-          fontSize: compact ? 12 : 15,
-          letterSpacing: 0.6,
-        ),
+      child: Image.asset(
+        'assets/branding/logo_2030.png',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        semanticLabel: '2030',
       ),
     );
 

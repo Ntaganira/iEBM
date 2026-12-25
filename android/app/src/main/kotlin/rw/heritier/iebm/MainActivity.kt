@@ -1,4 +1,4 @@
-package rw.rra.iebm.iebm
+package rw.heritier.iebm
 
 import io.flutter.embedding.android.FlutterActivity
 

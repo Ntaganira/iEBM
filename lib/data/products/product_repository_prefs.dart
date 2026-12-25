@@ -58,6 +58,9 @@ class PrefsProductRepository implements ProductRepository {
   }
 
   @override
+  Future<void> flush() => _tail;
+
+  @override
   Future<List<Item>> loadAll() async {
     await _tail;
     return _items.map((item) => Item.fromJson(item.toJson())).toList();

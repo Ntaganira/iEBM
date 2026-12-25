@@ -7,6 +7,8 @@ import '../../data/app_store.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
+import '../../shared/widgets/vsdc_queue_card.dart';
+import '../invoices/invoice_preview_screen.dart';
 import 'sale_dialogs.dart';
 import 'sale_status_badge.dart';
 
@@ -46,7 +48,9 @@ class SalesPageState extends State<SalesPage> {
 
   Future<void> showZReport() => _showZReport();
 
-  void sendAll() => _sendAll();
+  void sendAll() {
+    _sendAll();
+  }
 
   Future<void> _newSale() async {
     final sale = await showDialog<Sale>(
@@ -55,6 +59,8 @@ class SalesPageState extends State<SalesPage> {
     );
     if (!mounted || sale == null) return;
     setState(() => _selectedInvcNo = sale.invcNo);
+    await openInvoicePreview(context, sale);
+    if (!mounted) return;
     showAppSnack(
       context,
       'Invoice #${sale.invcNo} created for ${formatMoney(sale.totAmt)} — pending VSDC submission.',
@@ -138,25 +144,65 @@ class SalesPageState extends State<SalesPage> {
     showAppSnack(context, 'Invoice #${sale.invcNo} deleted.');
   }
 
-  void _submitSale(Sale sale) {
+  Future<void> _submitSale(Sale sale) async {
     final store = StoreScope.of(context);
-    final count = store.sendToRra(invcNo: sale.invcNo);
+    final summary = await store.syncPendingVsdc(invcNo: sale.invcNo);
+    if (!mounted) return;
+    if (summary.attempted == 0) {
+      showAppSnack(
+        context,
+        'Invoice #${sale.invcNo} was already submitted to RRA.',
+      );
+      return;
+    }
+    if (summary.submitted > 0 && summary.failed == 0) {
+      showAppSnack(
+        context,
+        'Invoice #${sale.invcNo} submitted to RRA VSDC — marked Approved.',
+      );
+      return;
+    }
+    final error = store.vsdcLastError;
     showAppSnack(
       context,
-      count == 0
-          ? 'Invoice #${sale.invcNo} was already submitted to RRA.'
-          : 'Invoice #${sale.invcNo} submitted to RRA VSDC — marked Approved.',
+      error == null
+          ? 'Invoice #${sale.invcNo} could not be submitted to RRA VSDC.'
+          : 'Invoice #${sale.invcNo}: $error',
     );
   }
 
-  void _sendAll() {
+  Future<void> _sendAll() async {
     final store = StoreScope.of(context);
-    final count = store.sendToRra();
+    final summary = await store.syncPendingVsdc();
+    if (!mounted) return;
+    if (summary.attempted == 0) {
+      showAppSnack(
+        context,
+        'All receipts in the ledger are already submitted to RRA.',
+      );
+      return;
+    }
+    if (summary.failed == 0) {
+      showAppSnack(
+        context,
+        'Submitted ${summary.submitted} receipt(s) to RRA VSDC — pending invoices marked Approved.',
+      );
+      return;
+    }
+    final error = store.vsdcLastError;
+    if (summary.submitted > 0) {
+      showAppSnack(
+        context,
+        'Submitted ${summary.submitted} receipt(s); ${summary.failed} failed'
+        '${error == null ? '.' : ': $error'}',
+      );
+      return;
+    }
     showAppSnack(
       context,
-      count == 0
-          ? 'All receipts in the ledger are already submitted to RRA.'
-          : 'Submitted $count receipt(s) to RRA VSDC — pending invoices marked Approved.',
+      error == null
+          ? 'VSDC submission failed for ${summary.failed} receipt(s).'
+          : 'VSDC submission failed: $error',
     );
   }
 
@@ -383,6 +429,13 @@ class SalesPageState extends State<SalesPage> {
         value: formatMoney(sale.totTaxblAmt - sale.totTaxAmt),
       ),
       (label: 'Total Amount (incl. tax)', value: formatMoney(sale.totAmt)),
+      if (sale.rcptNo > 0)
+        (label: 'VSDC Receipt No', value: '${sale.rcptNo}'),
+      if (sale.vsdcRcptPbctDate.isNotEmpty)
+        (
+          label: 'VSDC Receipt Date',
+          value: formatStamp(sale.vsdcRcptPbctDate, time: true),
+        ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -418,10 +471,13 @@ class SalesPageState extends State<SalesPage> {
         ),
       );
     }
+    final store = StoreScope.of(context);
+    final queueEntry = store.queueEntryForSale(sale.invcNo);
+    final inFlight = queueEntry?.status == VsdcQueueStatus.inFlight;
     final canCredit = !sale.isCreditNote &&
         sale.salesSttsCd != '04' &&
         sale.salesSttsCd != '05';
-    final canModify = !sale.sent;
+    final canModify = !sale.sent && !inFlight;
 
     final primaryStyle = FilledButton.styleFrom(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -458,6 +514,12 @@ class SalesPageState extends State<SalesPage> {
     );
 
     final actions = <Widget>[
+      FilledButton.icon(
+        style: primaryStyle,
+        onPressed: () => openInvoicePreview(context, sale),
+        icon: const Icon(Icons.receipt_long_rounded, size: 17),
+        label: const Text('Preview Invoice'),
+      ),
       OutlinedButton.icon(
         style: outlinedStyle,
         onPressed: canCredit ? () => _issueFullCredit(sale) : null,
@@ -479,8 +541,8 @@ class SalesPageState extends State<SalesPage> {
         icon: const Icon(Icons.note_add_outlined, size: 17),
         label: const Text('Debit Note'),
       ),
-      FilledButton.icon(
-        style: primaryStyle,
+      OutlinedButton.icon(
+        style: outlinedStyle,
         onPressed: _newSale,
         icon: const Icon(Icons.add_rounded, size: 17),
         label: const Text('New'),
@@ -509,9 +571,21 @@ class SalesPageState extends State<SalesPage> {
       if (!sale.sent)
         OutlinedButton.icon(
           style: outlinedStyle,
-          onPressed: () => _submitSale(sale),
-          icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-          label: const Text('Submit'),
+          onPressed: inFlight ? null : () => _submitSale(sale),
+          icon: inFlight
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.cloud_upload_outlined, size: 17),
+          label: Text(
+            inFlight
+                ? 'Submitting…'
+                : queueEntry?.status == VsdcQueueStatus.failed
+                    ? 'Retry Submission'
+                    : 'Submit',
+          ),
         ),
     ];
 
@@ -571,6 +645,18 @@ class SalesPageState extends State<SalesPage> {
               );
             },
           ),
+          if (!sale.sent &&
+              (inFlight ||
+                  (queueEntry?.lastError.trim().isNotEmpty ?? false))) ...[
+            const SizedBox(height: 14),
+            if (inFlight)
+              const InlineMessage(
+                message: 'Submitting invoice to VSDC…',
+                isError: false,
+              )
+            else
+              InlineMessage(message: 'VSDC: ${queueEntry!.lastError.trim()}'),
+          ],
           const SizedBox(height: 18),
           _buildInfoGrid(sale),
           const SizedBox(height: 18),
@@ -716,6 +802,8 @@ class SalesPageState extends State<SalesPage> {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          const VsdcQueueCard(),
           const SizedBox(height: 16),
           _buildFilterCard(),
           const SizedBox(height: 16),

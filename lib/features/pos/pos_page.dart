@@ -10,8 +10,10 @@ import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../customers/customer_picker.dart';
+import '../invoices/invoice_preview_screen.dart';
 import '../locations/location_common.dart';
 import '../locations/location_picker_dialog.dart';
+import 'product_price_dialog.dart';
 
 const _categories = [
   'All',
@@ -249,11 +251,16 @@ class PosPageState extends State<PosPage> {
 
   void addScannedItem(Item item) {
     if (!mounted) return;
+    unawaited(_addScannedItem(item));
+  }
+
+  Future<void> _addScannedItem(Item item) async {
     final before = _drafts.fold<double>(
       0,
       (sum, draft) => sum + (draft.item.itemCd == item.itemCd ? draft.qty : 0),
     );
-    _addToCart(item);
+    await _addToCart(item);
+    if (!mounted) return;
     final after = _drafts.fold<double>(
       0,
       (sum, draft) => sum + (draft.item.itemCd == item.itemCd ? draft.qty : 0),
@@ -266,7 +273,7 @@ class PosPageState extends State<PosPage> {
     }
   }
 
-  void _addToCart(Item item) {
+  Future<void> _addToCart(Item item) async {
     if (!item.useYn) {
       showAppSnack(context, '${item.itemNm} is inactive and cannot be sold.');
       return;
@@ -277,7 +284,8 @@ class PosPageState extends State<PosPage> {
     }
     final index =
         _drafts.indexWhere((draft) => draft.item.itemCd == item.itemCd);
-    final current = index >= 0 ? _drafts[index].qty : 0.0;
+    final existing = index >= 0 ? _drafts[index] : null;
+    final current = existing?.qty ?? 0.0;
     if (current + 1 > item.stock) {
       showAppSnack(
         context,
@@ -285,17 +293,39 @@ class PosPageState extends State<PosPage> {
       );
       return;
     }
+    double? unitPrice;
+    if (item.allowsPriceOverride) {
+      unitPrice = await showProductPriceDialog(
+        context,
+        item: item,
+        initialPrice: existing?.price,
+      );
+      if (!mounted || unitPrice == null) return;
+    }
     setState(() {
-      if (index >= 0) {
-        _drafts[index] = SaleDraft(
-          item: item,
+      if (existing != null) {
+        _drafts[index] = existing.copyWith(
           qty: current + 1,
-          discountRate: _drafts[index].discountRate,
+          unitPrice: unitPrice,
         );
       } else {
-        _drafts.add(SaleDraft(item: item, qty: 1));
+        _drafts.add(SaleDraft(item: item, qty: 1, unitPrice: unitPrice));
       }
     });
+  }
+
+  Future<void> _editLinePrice(int index) async {
+    if (index < 0 || index >= _drafts.length) return;
+    final draft = _drafts[index];
+    if (!draft.item.allowsPriceOverride) return;
+    final picked = await showProductPriceDialog(
+      context,
+      item: draft.item,
+      initialPrice: draft.price,
+      confirmLabel: 'Update Price',
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _drafts[index] = draft.copyWith(unitPrice: picked));
   }
 
   void _decrementLine(int index) {
@@ -304,11 +334,7 @@ class PosPageState extends State<PosPage> {
       if (draft.qty <= 1) {
         _drafts.removeAt(index);
       } else {
-        _drafts[index] = SaleDraft(
-          item: draft.item,
-          qty: draft.qty - 1,
-          discountRate: draft.discountRate,
-        );
+        _drafts[index] = draft.copyWith(qty: draft.qty - 1);
       }
     });
   }
@@ -323,16 +349,22 @@ class PosPageState extends State<PosPage> {
       return;
     }
     setState(() {
-      _drafts[index] = SaleDraft(
-        item: draft.item,
-        qty: draft.qty + 1,
-        discountRate: draft.discountRate,
-      );
+      _drafts[index] = draft.copyWith(qty: draft.qty + 1);
     });
   }
 
-  void _clearCart() {
+  Future<void> _clearCart() async {
     if (_drafts.isEmpty) return;
+    final count = _drafts.length;
+    final ok = await confirmDialog(
+      context,
+      title: 'Clear cart?',
+      message:
+          'All $count item${count == 1 ? '' : 's'} in the current cart will be removed. This cannot be undone.',
+      confirmLabel: 'Clear Cart',
+      destructive: true,
+    );
+    if (!mounted || !ok) return;
     setState(() => _drafts.clear());
     showAppSnack(context, 'Cart cleared.');
   }
@@ -348,7 +380,7 @@ class PosPageState extends State<PosPage> {
     );
   }
 
-  void _issueInvoice() {
+  Future<void> _issueInvoice() async {
     final store = StoreScope.of(context);
     if (_drafts.isEmpty) {
       showAppSnack(context, 'Add at least one item before issuing an invoice.');
@@ -365,6 +397,8 @@ class PosPageState extends State<PosPage> {
       pmtTyCd: _pmtTyCd,
     );
     setState(() => _drafts.clear());
+    await openInvoicePreview(context, sale);
+    if (!mounted) return;
     showAppSnack(
       context,
       'Invoice #${sale.invcNo} issued — ${formatMoney(sale.totAmt)}.',
@@ -952,10 +986,53 @@ class PosPageState extends State<PosPage> {
               ],
             ),
           ),
-          _cartCell(
-            formatMoney(draft.item.dftPrc, withCurrency: false),
-            flex: 15,
-          ),
+          if (draft.item.allowsPriceOverride)
+            Expanded(
+              flex: 15,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Tooltip(
+                  message: 'Edit unit price',
+                  child: InkWell(
+                    key: ValueKey('cart-edit-price-$index'),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _editLinePrice(index),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 3,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              formatMoney(draft.price, withCurrency: false),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          const Icon(
+                            Icons.edit_outlined,
+                            size: 13,
+                            color: AppColors.info,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            _cartCell(
+              formatMoney(draft.price, withCurrency: false),
+              flex: 15,
+            ),
           if (!compact)
             _cartCell(draft.discountRate.toStringAsFixed(2), flex: 11),
           _cartCell(vatLabel, flex: 9),

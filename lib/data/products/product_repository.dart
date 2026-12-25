@@ -6,6 +6,8 @@ abstract class ProductRepository {
 
   Future<void> close();
 
+  Future<void> flush();
+
   Future<List<Item>> loadAll();
 
   Future<void> save(Item item, {String? previousItemCd});

@@ -25,19 +25,31 @@ String formatClock(DateTime dt) => DateFormat('dd/MM/yyyy HH:mm:ss').format(dt);
 
 /// Parses EBM stamps (`yyyyMMdd` or `yyyyMMddHHmmss`) into [DateTime].
 DateTime? parseStamp(String? raw) {
-  if (raw == null || raw.isEmpty) return null;
+  if (raw == null) return null;
   final digits = raw.trim();
-  try {
-    if (digits.length >= 14) {
-      return DateFormat('yyyyMMddHHmmss').parseStrict(digits.substring(0, 14));
-    }
-    if (digits.length >= 8) {
-      return DateFormat('yyyyMMdd').parseStrict(digits.substring(0, 8));
-    }
-  } catch (_) {
+  if (digits.length < 8) return null;
+  final year = int.tryParse(digits.substring(0, 4));
+  final month = int.tryParse(digits.substring(4, 6));
+  final day = int.tryParse(digits.substring(6, 8));
+  if (year == null || month == null || day == null) return null;
+  final hasTime = digits.length >= 14;
+  final hour = hasTime ? int.tryParse(digits.substring(8, 10)) : 0;
+  final minute = hasTime ? int.tryParse(digits.substring(10, 12)) : 0;
+  final second = hasTime ? int.tryParse(digits.substring(12, 14)) : 0;
+  if (hour == null || minute == null || second == null) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  if (second < 0 || second > 59) return null;
+  final parsed = DateTime(year, month, day, hour, minute, second);
+  if (parsed.year != year ||
+      parsed.month != month ||
+      parsed.day != day ||
+      parsed.hour != hour ||
+      parsed.minute != minute ||
+      parsed.second != second) {
     return null;
   }
-  return null;
+  return parsed;
 }
 
 String formatStamp(String? raw, {bool time = false}) {

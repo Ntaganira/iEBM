@@ -3,11 +3,18 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/tax_engine.dart';
-import '../../data/app_store.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../customers/customer_picker.dart';
+import '../invoices/invoice_delivery.dart';
+import '../invoices/invoice_document.dart';
+import '../invoices/invoice_paper_format.dart';
+import '../invoices/invoice_preferences.dart';
+import '../invoices/invoice_preview_screen.dart';
+import '../invoices/invoice_print_dialog.dart';
+import '../invoices/invoice_share_dialog.dart';
+import '../pos/product_price_dialog.dart';
 import 'sale_status_badge.dart';
 
 const _paymentTypes = ['01', '02', '03', '04', '05'];
@@ -17,6 +24,20 @@ const _thStyle = TextStyle(
   fontWeight: FontWeight.w700,
   letterSpacing: 0.5,
   color: AppColors.muted,
+);
+
+final _detailOutlinedStyle = OutlinedButton.styleFrom(
+  minimumSize: const Size(0, 42),
+  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+);
+
+final _detailFilledStyle = FilledButton.styleFrom(
+  minimumSize: const Size(0, 42),
+  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
 );
 
 // -----------------------------------------------------------------------------
@@ -41,6 +62,26 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
   String _pmtTyCd = '01';
   String? _error;
   bool _initialised = false;
+  bool _typing = false;
+  bool _closing = false;
+
+  bool get _hasUnsavedChanges =>
+      _drafts.isNotEmpty || _custNo != null || _pmtTyCd != '01' || _typing;
+
+  @override
+  void initState() {
+    super.initState();
+    _qtyController.addListener(_onTypingChanged);
+    _remarkController.addListener(_onTypingChanged);
+  }
+
+  void _onTypingChanged() {
+    final typing = _qtyController.text.trim() != '1' ||
+        _remarkController.text.trim().isNotEmpty;
+    if (typing != _typing && mounted) {
+      setState(() => _typing = typing);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -53,12 +94,38 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
 
   @override
   void dispose() {
+    _qtyController.removeListener(_onTypingChanged);
+    _remarkController.removeListener(_onTypingChanged);
     _qtyController.dispose();
     _remarkController.dispose();
     super.dispose();
   }
 
-  void _addLine() {
+  Future<void> _requestClose() async {
+    if (_closing) return;
+    if (!_hasUnsavedChanges) {
+      _closing = true;
+      Navigator.of(context).pop();
+      return;
+    }
+    final discard = await confirmDialog(
+      context,
+      title: 'Discard new sale?',
+      message:
+          'The customer, items and remark in this invoice have not been saved. Closing will discard them.',
+      confirmLabel: 'Discard',
+      destructive: true,
+    );
+    if (!mounted) return;
+    if (!discard) {
+      _closing = false;
+      return;
+    }
+    _closing = true;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _addLine() async {
     final store = StoreScope.of(context);
     final qty = double.tryParse(_qtyController.text.trim().replaceAll(',', '.'));
     if (qty == null || qty <= 0) {
@@ -79,24 +146,50 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
     final selected = found;
     final existingIndex =
         _drafts.indexWhere((draft) => draft.item.itemCd == selected.itemCd);
-    final already = existingIndex >= 0 ? _drafts[existingIndex].qty : 0.0;
+    final existing = existingIndex >= 0 ? _drafts[existingIndex] : null;
+    final already = existing?.qty ?? 0.0;
     if (already + qty > selected.stock) {
       setState(() {
         _error = 'Only ${formatQty(selected.stock)} ${selected.itemNm} available in stock.';
       });
       return;
     }
+    double? unitPrice;
+    if (selected.allowsPriceOverride) {
+      unitPrice = await showProductPriceDialog(
+        context,
+        item: selected,
+        initialPrice: existing?.price,
+      );
+      if (!mounted || unitPrice == null) return;
+    }
     setState(() {
-      if (existingIndex >= 0) {
-        _drafts[existingIndex] = SaleDraft(
-          item: selected,
+      if (existing != null) {
+        _drafts[existingIndex] = existing.copyWith(
           qty: already + qty,
-          discountRate: _drafts[existingIndex].discountRate,
+          unitPrice: unitPrice,
         );
       } else {
-        _drafts.add(SaleDraft(item: selected, qty: qty));
+        _drafts.add(SaleDraft(item: selected, qty: qty, unitPrice: unitPrice));
       }
       _qtyController.text = '1';
+      _error = null;
+    });
+  }
+
+  Future<void> _editLinePrice(int index) async {
+    if (index < 0 || index >= _drafts.length) return;
+    final draft = _drafts[index];
+    if (!draft.item.allowsPriceOverride) return;
+    final picked = await showProductPriceDialog(
+      context,
+      item: draft.item,
+      initialPrice: draft.price,
+      confirmLabel: 'Update Price',
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _drafts[index] = draft.copyWith(unitPrice: picked);
       _error = null;
     });
   }
@@ -120,6 +213,7 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
       pmtTyCd: _pmtTyCd,
       remark: _remarkController.text.trim(),
     );
+    _closing = true;
     Navigator.of(context).pop(sale);
   }
 
@@ -165,10 +259,50 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
           ),
           Expanded(
             flex: 2,
-            child: Text(
-              formatMoney(draft.item.dftPrc, withCurrency: false),
-              style: const TextStyle(fontSize: 13),
-            ),
+            child: draft.item.allowsPriceOverride
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Tooltip(
+                      message: 'Edit unit price',
+                      child: InkWell(
+                        key: ValueKey('sale-edit-price-$index'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => _editLinePrice(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 3,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  formatMoney(
+                                    draft.price,
+                                    withCurrency: false,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              const Icon(
+                                Icons.edit_outlined,
+                                size: 13,
+                                color: AppColors.info,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : Text(
+                    formatMoney(draft.price, withCurrency: false),
+                    style: const TextStyle(fontSize: 13),
+                  ),
           ),
           Expanded(
             flex: 2,
@@ -212,7 +346,12 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
         ? _itemCd
         : (store.items.isEmpty ? '' : store.items.first.itemCd);
 
-    return Dialog(
+    return PopScope(
+      canPop: !_hasUnsavedChanges && !_closing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestClose();
+      },
+      child: Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 780),
@@ -227,7 +366,7 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                 title: 'New Sale',
                 subtitle:
                     'Create an EBM invoice — VAT and stock are calculated automatically.',
-                onClose: () => Navigator.of(context).pop(),
+                onClose: _requestClose,
               ),
               const SizedBox(height: 16),
               Flexible(
@@ -387,7 +526,7 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
                 runSpacing: 10,
                 children: [
                   OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _requestClose,
                     child: const Text('Cancel'),
                   ),
                   FilledButton.icon(
@@ -400,6 +539,7 @@ class _NewSaleDialogState extends State<NewSaleDialog> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -440,12 +580,7 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
     super.dispose();
   }
 
-  double _priceFor(AppStore store, SaleItem line) {
-    for (final item in store.items) {
-      if (item.itemCd == line.itemCd) return item.dftPrc;
-    }
-    return line.prc;
-  }
+  double _priceFor(SaleItem line) => line.prc;
 
   double _requestedQty(SaleItem line) {
     final raw = _controllers[line.itemSeq]?.text.trim().replaceAll(',', '.') ?? '';
@@ -477,7 +612,6 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
     final sale = widget.sale;
     var previewTotal = 0.0;
     var previewVat = 0.0;
@@ -485,7 +619,7 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
       final qty = _requestedQty(line);
       if (qty <= 0) continue;
       final calc = TaxEngine.calculateLine(
-        price: _priceFor(store, line),
+        price: _priceFor(line),
         qty: qty,
         discountRate: line.dcRt,
         taxType: line.taxTyCd,
@@ -630,10 +764,108 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
 // -----------------------------------------------------------------------------
 
 /// Read-only receipt view with items, VAT breakdown and CSV copy.
-class SaleDetailDialog extends StatelessWidget {
+class SaleDetailDialog extends StatefulWidget {
   const SaleDetailDialog({super.key, required this.sale});
 
   final Sale sale;
+
+  @override
+  State<SaleDetailDialog> createState() => _SaleDetailDialogState();
+}
+
+class _SaleDetailDialogState extends State<SaleDetailDialog> {
+  Sale get sale => widget.sale;
+
+  bool _downloading = false;
+  InvoiceSaveOutcome? _lastOutcome;
+  String? _downloadMessage;
+  bool _downloadError = false;
+
+  InvoiceDocument _document() {
+    final store = StoreScope.of(context);
+    return InvoiceDocument.fromSale(
+      sale: sale,
+      settings: store.settings,
+      customer: store.customerForSale(sale),
+    );
+  }
+
+  Future<InvoicePaperFormat> _loadFormat() async {
+    try {
+      return (await InvoicePreferences.load()).format;
+    } catch (_) {
+      return InvoicePaperFormat.a4;
+    }
+  }
+
+  void _preview() {
+    openInvoicePreview(context, sale);
+  }
+
+  Future<void> _print() async {
+    final format = await _loadFormat();
+    if (!mounted) return;
+    final doc = _document();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => InvoicePrintDialog(
+        document: doc,
+        initialFormat: format,
+      ),
+    );
+  }
+
+  Future<void> _share() async {
+    final format = await _loadFormat();
+    if (!mounted) return;
+    final doc = _document();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => InvoiceShareDialog(document: doc, format: format),
+    );
+  }
+
+  Future<void> _openOutcome(InvoiceSaveOutcome outcome) async {
+    final opened = await InvoiceDelivery.openSaved(outcome);
+    if (!mounted || opened) return;
+    setState(() {
+      _downloadError = true;
+      _downloadMessage =
+          'Could not open ${outcome.fileName}. Open it from your downloads or files app.';
+    });
+  }
+
+  Future<void> _download() async {
+    if (_downloading) return;
+    setState(() {
+      _downloading = true;
+      _downloadMessage = null;
+      _lastOutcome = null;
+    });
+    try {
+      final format = await _loadFormat();
+      if (!mounted) return;
+      final outcome = await InvoiceDelivery.download(_document(), format);
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _lastOutcome = outcome;
+        _downloadError = false;
+        _downloadMessage = outcome.hasLocalPath
+            ? 'Saved ${outcome.fileName}.'
+            : 'Downloaded ${outcome.fileName}.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _downloadError = true;
+        _lastOutcome = null;
+        _downloadMessage =
+            'The invoice PDF could not be downloaded. Please try again.';
+      });
+    }
+  }
 
   Future<void> _copyCsv(BuildContext context) async {
     final csv = toCsv(
@@ -676,6 +908,10 @@ class SaleDetailDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final queueEntry = store.queueEntryForSale(sale.invcNo);
+    final queueError = queueEntry?.lastError.trim() ?? '';
+    final isSubmitting = queueEntry?.status == VsdcQueueStatus.inFlight;
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
@@ -718,6 +954,78 @@ class SaleDetailDialog extends StatelessWidget {
                             ),
                         ],
                       ),
+                      if (!sale.sent && (isSubmitting || queueError.isNotEmpty)) ...[
+                        const SizedBox(height: 10),
+                        InlineMessage(
+                          message: isSubmitting
+                              ? 'Submitting invoice to VSDC…'
+                              : 'VSDC: $queueError',
+                          isError: !isSubmitting,
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            style: _detailFilledStyle,
+                            onPressed: _preview,
+                            icon: const Icon(
+                              Icons.receipt_long_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('Preview Invoice'),
+                          ),
+                          OutlinedButton.icon(
+                            style: _detailOutlinedStyle,
+                            onPressed: _print,
+                            icon: const Icon(Icons.print_outlined, size: 17),
+                            label: const Text('Print'),
+                          ),
+                          OutlinedButton.icon(
+                            style: _detailOutlinedStyle,
+                            onPressed: _downloading ? null : _download,
+                            icon: _downloading
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.download_rounded, size: 17),
+                            label: Text(
+                              _downloading ? 'Preparing...' : 'Download PDF',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            style: _detailOutlinedStyle,
+                            onPressed: _share,
+                            icon: const Icon(Icons.ios_share_rounded, size: 16),
+                            label: const Text('Share'),
+                          ),
+                        ],
+                      ),
+                      if (_downloadMessage != null) ...[
+                        const SizedBox(height: 10),
+                        InlineMessage(
+                          message: _downloadMessage!,
+                          isError: _downloadError,
+                        ),
+                        if (_lastOutcome?.hasLocalPath ?? false)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () => _openOutcome(_lastOutcome!),
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Open PDF'),
+                            ),
+                          ),
+                      ],
                       const SizedBox(height: 14),
                       Wrap(
                         spacing: 16,
@@ -732,6 +1040,31 @@ class SaleDetailDialog extends StatelessWidget {
                             InfoTile(label: 'Original Invoice', value: '#${sale.orgInvcNo}'),
                           if (sale.sent)
                             InfoTile(label: 'Submitted', value: formatStamp(sale.sentDt, time: true)),
+                          if (sale.rcptNo > 0)
+                            InfoTile(label: 'VSDC Receipt No', value: '${sale.rcptNo}'),
+                          if (sale.totRcptNo > 0)
+                            InfoTile(label: 'VSDC Total Receipts', value: '${sale.totRcptNo}'),
+                          if (sale.sdcId.isNotEmpty)
+                            InfoTile(label: 'SDC ID', value: sale.sdcId),
+                          if (sale.mrcNo.isNotEmpty)
+                            InfoTile(label: 'MRC No', value: sale.mrcNo),
+                          if (sale.vsdcRcptPbctDate.isNotEmpty)
+                            InfoTile(
+                              label: 'VSDC Receipt Date',
+                              value: formatStamp(sale.vsdcRcptPbctDate, time: true),
+                            ),
+                          if (sale.intrlData.isNotEmpty)
+                            InfoTile(
+                              label: 'Internal Data',
+                              value: sale.intrlData,
+                              width: 260,
+                            ),
+                          if (sale.rcptSign.isNotEmpty)
+                            InfoTile(
+                              label: 'Receipt Signature',
+                              value: sale.rcptSign,
+                              width: 260,
+                            ),
                           if (sale.rfdDt.isNotEmpty)
                             InfoTile(label: 'Refunded', value: formatStamp(sale.rfdDt, time: true)),
                           if (sale.remark.isNotEmpty)
@@ -821,7 +1154,7 @@ class SaleDetailDialog extends StatelessWidget {
                   ),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Close'),
+                    child: const Text('Back'),
                   ),
                 ],
               ),
@@ -913,8 +1246,11 @@ class _ModifySaleDialogState extends State<ModifySaleDialog> {
       remark: _remarkController.text.trim(),
     );
     if (!updated) {
+      final entry = store.queueEntryForSale(widget.sale.invcNo);
       setState(() {
-        _error = 'This invoice can no longer be modified because it was submitted to RRA.';
+        _error = entry?.status == VsdcQueueStatus.inFlight
+            ? 'This invoice is being submitted to VSDC. Wait for it to finish before modifying.'
+            : 'This invoice can no longer be modified because it was submitted to RRA.';
       });
       return;
     }

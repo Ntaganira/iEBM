@@ -97,6 +97,8 @@ class _ItemDialogState extends State<ItemDialog> {
   late final TextEditingController _batchNo;
   late final TextEditingController _expiry;
   late final TextEditingController _prc;
+  late final TextEditingController _minPrice;
+  late final TextEditingController _maxPrice;
   late final TextEditingController _rrp;
   late final TextEditingController _stock;
   final List<TextEditingController> _aliases = [];
@@ -120,6 +122,9 @@ class _ItemDialogState extends State<ItemDialog> {
   String? _nameError;
   String? _classError;
   String? _priceError;
+  String? _minPriceError;
+  String? _maxPriceError;
+  String? _rangeError;
   String? _rrpError;
   String? _stockError;
   String? _photoError;
@@ -141,6 +146,12 @@ class _ItemDialogState extends State<ItemDialog> {
     _expiry = TextEditingController(text: item?.expiryDate ?? '');
     _prc = TextEditingController(
       text: item == null ? '0' : _numberText(item.dftPrc),
+    );
+    _minPrice = TextEditingController(
+      text: item?.minPrice == null ? '' : _numberText(item!.minPrice!),
+    );
+    _maxPrice = TextEditingController(
+      text: item?.maxPrice == null ? '' : _numberText(item!.maxPrice!),
     );
     _rrp = TextEditingController(
       text: item == null ? '0' : _numberText(item.rrp),
@@ -216,6 +227,8 @@ class _ItemDialogState extends State<ItemDialog> {
     _batchNo.dispose();
     _expiry.dispose();
     _prc.dispose();
+    _minPrice.dispose();
+    _maxPrice.dispose();
     _rrp.dispose();
     _stock.dispose();
     for (final controller in _aliases) {
@@ -295,6 +308,21 @@ class _ItemDialogState extends State<ItemDialog> {
     if (_priceError == null && _error == null) return;
     setState(() {
       _priceError = null;
+      _error = null;
+    });
+  }
+
+  void _onPriceRangeChanged() {
+    if (_minPriceError == null &&
+        _maxPriceError == null &&
+        _rangeError == null &&
+        _error == null) {
+      return;
+    }
+    setState(() {
+      _minPriceError = null;
+      _maxPriceError = null;
+      _rangeError = null;
       _error = null;
     });
   }
@@ -874,6 +902,10 @@ class _ItemDialogState extends State<ItemDialog> {
     final classification = _selectedClass;
     final prcRaw = _prc.text.trim();
     final prc = prcRaw.isEmpty ? null : _parse(prcRaw);
+    final minRaw = _minPrice.text.trim();
+    final minPrice = minRaw.isEmpty ? null : _parse(minRaw);
+    final maxRaw = _maxPrice.text.trim();
+    final maxPrice = maxRaw.isEmpty ? null : _parse(maxRaw);
     final rrpRaw = _rrp.text.trim();
     final rrp = rrpRaw.isEmpty ? 0.0 : _parse(rrpRaw);
     final stockRaw = _stock.text.trim();
@@ -887,6 +919,15 @@ class _ItemDialogState extends State<ItemDialog> {
         classification == null ? 'Select a valid item class from the catalog.' : null;
     final priceError =
         prc == null || prc < 0 ? 'Enter a valid default price (0 or more).' : null;
+    final minPriceError = minRaw.isNotEmpty && (minPrice == null || minPrice < 0)
+        ? 'Enter a valid minimum price (0 or more).'
+        : null;
+    final maxPriceError = maxRaw.isNotEmpty && (maxPrice == null || maxPrice < 0)
+        ? 'Enter a valid maximum price (0 or more).'
+        : null;
+    final rangeError = minPriceError == null && maxPriceError == null
+        ? Item.validatePriceRange(minPrice, maxPrice)
+        : null;
     final rrpError =
         rrp == null || rrp < 0 ? 'Enter a valid recommended retail price.' : null;
     final stockError =
@@ -924,6 +965,9 @@ class _ItemDialogState extends State<ItemDialog> {
     final firstError = nameError ??
         classError ??
         priceError ??
+        minPriceError ??
+        maxPriceError ??
+        rangeError ??
         rrpError ??
         stockError ??
         allocationError ??
@@ -933,6 +977,9 @@ class _ItemDialogState extends State<ItemDialog> {
         _nameError = nameError;
         _classError = classError;
         _priceError = priceError;
+        _minPriceError = minPriceError;
+        _maxPriceError = maxPriceError;
+        _rangeError = rangeError;
         _rrpError = rrpError;
         _stockError = stockError;
         _allocationError = allocationError;
@@ -961,6 +1008,8 @@ class _ItemDialogState extends State<ItemDialog> {
           .where((value) => value.isNotEmpty)
           .toList(),
       dftPrc: prc!,
+      minPrice: minPrice,
+      maxPrice: maxPrice,
       rrp: rrp!,
       stock: effectiveStock,
       useYn: _useYn,
@@ -1966,6 +2015,7 @@ class _ItemDialogState extends State<ItemDialog> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 AppInput(
+                                  key: const Key('item-default-price'),
                                   controller: _prc,
                                   hint: '0',
                                   keyboardType:
@@ -2018,6 +2068,74 @@ class _ItemDialogState extends State<ItemDialog> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Optional price range for checkout negotiation. Leave both blank for a fixed price; set both to let cashiers adjust the unit price within the range.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FormRow(
+                        spacing: 10,
+                        children: [
+                          LabeledField(
+                            label: 'Min Price (RWF)',
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AppInput(
+                                  key: const Key('item-min-price'),
+                                  controller: _minPrice,
+                                  hint: 'Optional',
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  onChanged: (_) => _onPriceRangeChanged(),
+                                ),
+                                if (_minPriceError != null)
+                                  _FieldError(_minPriceError!),
+                              ],
+                            ),
+                          ),
+                          LabeledField(
+                            label: 'Max Price (RWF)',
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AppInput(
+                                  key: const Key('item-max-price'),
+                                  controller: _maxPrice,
+                                  hint: 'Optional',
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  onChanged: (_) => _onPriceRangeChanged(),
+                                ),
+                                if (_maxPriceError != null)
+                                  _FieldError(_maxPriceError!),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_rangeError != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            _rangeError!,
+                            key: const Key('item-price-range-error'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ),
                       const SizedBox(height: 18),
                       const _SectionLabel('Storage Locations'),
                       const SizedBox(height: 10),

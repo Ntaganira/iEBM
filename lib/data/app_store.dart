@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/utils/formatters.dart';
+import '../core/utils/password_hasher.dart';
 import '../core/utils/tax_engine.dart';
 import '../models/models.dart';
 import 'demo_seed.dart';
@@ -13,14 +14,26 @@ import 'products/product_repository.dart';
 import 'products/product_repository_factory.dart';
 import 'products/product_repository_prefs.dart';
 import 'products/product_search.dart';
+import 'store/app_data_repository.dart';
+import 'store/app_data_repository_factory.dart';
+import 'store/app_data_repository_prefs.dart';
+import 'vsdc/vsdc_client.dart';
 
 /// Application store: session, taxpayer settings, master data, sales ledger
 /// and local persistence. The online VSDC upload queue lands behind the same
 /// repository surface in the next phase.
 class AppStore extends ChangeNotifier {
-  AppStore._(this._prefs);
+  AppStore._(
+    this._prefs,
+    this._vsdcClient,
+    this._vsdcRetryBaseDelay,
+    this._vsdcClock,
+  );
 
   final SharedPreferences _prefs;
+  final VsdcClient _vsdcClient;
+  final Duration _vsdcRetryBaseDelay;
+  final DateTime Function() _vsdcClock;
 
   static const _kSession = 'iebm.session.userId';
   static const _kSettings = 'iebm.settings';
@@ -47,6 +60,7 @@ class AppStore extends ChangeNotifier {
 
   ProductRepository? _productRepository;
   bool _productsReady = false;
+  AppDataRepository? _dataRepository;
 
   static const Set<String> _classificationStopWords = {
     'the',
@@ -78,31 +92,71 @@ class AppStore extends ChangeNotifier {
   final Map<String, List<ProductLocation>> _allocationsByItem = {};
   List<Customer> customers = [];
   List<Sale> sales = [];
+  List<VsdcQueueEntry> vsdcQueue = [];
+  bool _vsdcSyncing = false;
+  bool _coreReady = false;
+  bool _closing = false;
+  Timer? _vsdcRetryTimer;
+  Future<void> _vsdcTail = Future<void>.value();
   AppUser? currentUser;
 
   final List<Purchase> purchases = DemoSeed.purchases();
   final List<ImportItem> imports = DemoSeed.imports();
   final List<CodeEntry> codes = DemoSeed.codes();
 
-  static Future<AppStore> bootstrap() async {
+  static Future<AppStore> bootstrap({
+    ProductRepository? productRepository,
+    AppDataRepository? dataRepository,
+    VsdcClient? vsdcClient,
+    Duration vsdcRetryBaseDelay = const Duration(minutes: 1),
+    DateTime Function()? vsdcClock,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    final store = AppStore._(prefs);
-    await store._bootstrapProducts();
-    store._load();
+    final store = AppStore._(
+      prefs,
+      vsdcClient ?? VsdcClient(),
+      vsdcRetryBaseDelay,
+      vsdcClock ?? DateTime.now,
+    );
+    await store._bootstrapProducts(productRepository);
+    await store._bootstrapCoreData(dataRepository);
     return store;
   }
 
-  Future<void> _bootstrapProducts() async {
-    var repo = createProductRepository(_prefs);
-    try {
-      await repo.init();
-      await _migrateAndLoadProducts(repo);
-    } catch (error) {
-      debugPrint('SQLite product storage unavailable, using local preferences: $error');
-      repo = PrefsProductRepository(_prefs);
-      await repo.init();
-      await _migrateAndLoadProducts(repo);
+  Future<void> flush() async {
+    await _vsdcTail;
+    await _dataRepository?.flush();
+    await _productRepository?.flush();
+  }
+
+  Future<void> close() async {
+    _closing = true;
+    _coreReady = false;
+    _cancelVsdcTimer();
+    await flush();
+    _cancelVsdcTimer();
+    await _dataRepository?.close();
+    await _productRepository?.close();
+  }
+
+  Future<void> _bootstrapProducts(ProductRepository? injected) async {
+    ProductRepository repo;
+    if (injected != null) {
+      await injected.init();
+      repo = injected;
+    } else {
+      repo = createProductRepository(_prefs);
+      try {
+        await repo.init();
+      } catch (error) {
+        debugPrint(
+          'SQLite product storage unavailable, using local preferences: $error',
+        );
+        repo = PrefsProductRepository(_prefs);
+        await repo.init();
+      }
     }
+    await _migrateAndLoadProducts(repo);
     _productRepository = repo;
     _productsReady = true;
     try {
@@ -240,23 +294,94 @@ class AppStore extends ChangeNotifier {
     await _prefs.remove(_kItems);
   }
 
-  void _load() {
-    settings = _readMap(_kSettings, DeviceSettings.fromJson) ?? DemoSeed.settings();
-    users = _readList(_kUsers, AppUser.fromJson) ?? DemoSeed.users();
-    customers = _readList(_kCustomers, Customer.fromJson) ?? DemoSeed.customers();
-    final storedSales = _readList(_kSales, Sale.fromJson);
-    if (storedSales != null) {
-      sales = storedSales;
+  Future<void> _bootstrapCoreData(AppDataRepository? injected) async {
+    AppDataRepository repo;
+    if (injected != null) {
+      await injected.init();
+      repo = injected;
     } else {
+      repo = createAppDataRepository(_prefs);
+      try {
+        await repo.init();
+      } catch (error) {
+        debugPrint(
+          'SQLite application storage unavailable, using local preferences: $error',
+        );
+        repo = PrefsAppDataRepository(_prefs);
+        await repo.init();
+      }
+    }
+    _dataRepository = repo;
+    await _loadCoreData(repo);
+  }
+
+  Future<void> _loadCoreData(AppDataRepository repo) async {
+    final stored = await repo.load();
+    if (stored != null) {
+      settings = stored.settings;
+      users = stored.users;
+      customers = stored.customers;
+      sales = stored.sales;
+      vsdcQueue = stored.queue
+          .map((entry) => VsdcQueueEntry.fromJson(entry.toJson()))
+          .toList();
+      await _migrateLegacyPasswords(persist: repo);
+      _restoreSession();
+      await _reconcileVsdcQueue();
+      _coreReady = true;
+      _startVsdcSyncIfNeeded();
+      return;
+    }
+    final legacySettings = _readMap(_kSettings, DeviceSettings.fromJson);
+    final legacyUsers = _readList(_kUsers, AppUser.fromJson);
+    final legacyCustomers = _readList(_kCustomers, Customer.fromJson);
+    final legacySales = _readList(_kSales, Sale.fromJson);
+    final hasLegacy = legacySettings != null ||
+        legacyUsers != null ||
+        legacyCustomers != null ||
+        legacySales != null;
+    settings = legacySettings ?? DemoSeed.settings();
+    users = legacyUsers ?? DemoSeed.users();
+    customers = legacyCustomers ?? DemoSeed.customers();
+    sales = legacySales ?? [];
+    if (!hasLegacy || legacySales == null) {
       _seedDemoSales();
     }
+    await _migrateLegacyPasswords();
+    _restoreSession();
+    await _reconcileVsdcQueue(persist: false);
+    await repo.replaceAll(
+      AppDataSnapshot(
+        settings: settings,
+        users: users,
+        customers: customers,
+        sales: sales,
+        queue: vsdcQueue,
+      ),
+    );
+    await repo.flush();
+    _coreReady = true;
+    _startVsdcSyncIfNeeded();
+  }
+
+  Future<void> _migrateLegacyPasswords({AppDataRepository? persist}) async {
+    for (final user in users) {
+      if (PasswordHasher.isHashed(user.pwd)) continue;
+      user.pwd = PasswordHasher.hashPassword(user.pwd);
+      if (persist != null) {
+        await persist.saveUser(user);
+      }
+    }
+  }
+
+  void _restoreSession() {
+    currentUser = null;
     final sessionId = _prefs.getString(_kSession);
-    if (sessionId != null) {
-      for (final user in users) {
-        if (user.userId == sessionId) {
-          currentUser = user;
-          break;
-        }
+    if (sessionId == null) return;
+    for (final user in users) {
+      if (user.userId.toLowerCase() == sessionId.toLowerCase()) {
+        currentUser = user;
+        break;
       }
     }
   }
@@ -297,17 +422,387 @@ class AppStore extends ChangeNotifier {
     );
 
     settings = settings.copyWith(lastRcptNo: sales.length);
-    _saveSettings();
-    _saveSales();
+    _persistSettings();
+    for (final sale in sales) {
+      _persistSale(sale);
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Persistence
   // ---------------------------------------------------------------------------
 
-  void _saveSettings() => _prefs.setString(_kSettings, jsonEncode(settings.toJson()));
-  void _saveUsers() =>
-      _prefs.setString(_kUsers, jsonEncode(users.map((e) => e.toJson()).toList()));
+  void _persistSettings() {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    final snapshot = DeviceSettings.fromJson(settings.toJson());
+    unawaited(
+      repo.saveSettings(snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist settings: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistUser(AppUser user, {String? previousUserId}) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    if (!PasswordHasher.isHashed(user.pwd)) {
+      user.pwd = PasswordHasher.hashPassword(user.pwd);
+    }
+    final snapshot = AppUser.fromJson(user.toJson());
+    unawaited(
+      repo
+          .saveUser(snapshot, previousUserId: previousUserId)
+          .then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist user ${snapshot.userId}: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistDeleteUser(String userId) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    unawaited(
+      repo.deleteUser(userId).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to delete user $userId: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistCustomer(Customer customer, {String? previousCustNo}) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    final snapshot = Customer.fromJson(customer.toJson());
+    unawaited(
+      repo
+          .saveCustomer(snapshot, previousCustNo: previousCustNo)
+          .then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist customer ${snapshot.custNo}: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistDeleteCustomer(String custNo) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    unawaited(
+      repo.deleteCustomer(custNo).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to delete customer $custNo: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistSale(Sale sale) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    final snapshot = Sale.fromJson(sale.toJson());
+    unawaited(
+      repo.saveSale(snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist invoice ${snapshot.invcNo}: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistDeleteSale(int invcNo) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    unawaited(
+      repo.deleteSale(invcNo).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to delete invoice $invcNo: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistQueueEntry(VsdcQueueEntry entry) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    final snapshot = VsdcQueueEntry.fromJson(entry.toJson());
+    unawaited(
+      repo.saveVsdcQueueEntry(snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint(
+                'Failed to persist VSDC queue entry ${snapshot.invcNo}: $error',
+              );
+            },
+          ),
+    );
+  }
+
+  void _persistDeleteQueueEntry(int id) {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    unawaited(
+      repo.deleteVsdcQueueEntry(id).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to delete VSDC queue entry $id: $error');
+            },
+          ),
+    );
+  }
+
+  static String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+  static String _formatWireStamp(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}'
+      '${_twoDigits(value.month)}'
+      '${_twoDigits(value.day)}'
+      '${_twoDigits(value.hour)}'
+      '${_twoDigits(value.minute)}'
+      '${_twoDigits(value.second)}';
+
+  String _stampNow() => _formatWireStamp(_vsdcClock());
+
+  Duration _retryDelay(int retryCount) {
+    if (retryCount <= 0) return Duration.zero;
+    final exponent = (retryCount - 1).clamp(0, 10);
+    final scaled = _vsdcRetryBaseDelay.inMilliseconds * (1 << exponent);
+    const cap = 30 * 60 * 1000;
+    return Duration(milliseconds: scaled > cap ? cap : scaled);
+  }
+
+  bool _isQueueEntryDue(VsdcQueueEntry entry) {
+    final delay = _retryDelay(entry.retryCount);
+    if (delay <= Duration.zero) return true;
+    final updated = parseStamp(entry.updatedAt);
+    if (updated == null) return true;
+    return !_vsdcClock().isBefore(updated.add(delay));
+  }
+
+  VsdcQueueEntry _createQueueEntry(Sale sale) {
+    final stamp = _stampNow();
+    return VsdcQueueEntry(
+      id: sale.invcNo,
+      invcNo: sale.invcNo,
+      endpoint: vsdcSalesEndpoint,
+      payloadJson: jsonEncode(
+        buildVsdcSalePayload(
+          sale: sale,
+          settings: settings,
+          user: currentUser,
+        ),
+      ),
+      createdAt: stamp,
+      updatedAt: stamp,
+    );
+  }
+
+  VsdcQueueEntry? queueEntryForSale(int invcNo) {
+    for (final entry in vsdcQueue) {
+      if (entry.invcNo == invcNo) return entry;
+    }
+    return null;
+  }
+
+  VsdcQueueEntry _ensureQueueEntry(Sale sale) {
+    final existing = queueEntryForSale(sale.invcNo);
+    if (existing != null) return existing;
+    final entry = _createQueueEntry(sale);
+    vsdcQueue.add(entry);
+    _sortQueue();
+    return entry;
+  }
+
+  void _enqueueSaleForVsdc(Sale sale) {
+    final entry = _ensureQueueEntry(sale);
+    _persistQueueEntry(entry);
+  }
+
+  void _sortQueue() {
+    vsdcQueue.sort((a, b) {
+      final byCreated = a.createdAt.compareTo(b.createdAt);
+      if (byCreated != 0) return byCreated;
+      return a.id.compareTo(b.id);
+    });
+  }
+
+  Future<void> _reconcileVsdcQueue({bool persist = true}) async {
+    final now = _stampNow();
+    final existing = <int, VsdcQueueEntry>{
+      for (final entry in vsdcQueue) entry.invcNo: entry,
+    };
+    final orderedSales = sales.reversed.toList();
+    final next = <VsdcQueueEntry>[];
+    for (final sale in orderedSales) {
+      final entry = existing.remove(sale.invcNo);
+      if (entry == null) {
+        if (sale.sent) continue;
+        final created = _createQueueEntry(sale);
+        next.add(created);
+        if (persist) _persistQueueEntry(created);
+        continue;
+      }
+      var changed = false;
+      if (sale.sent) {
+        if (entry.status != VsdcQueueStatus.synced ||
+            entry.retryCount != 0 ||
+            entry.lastError.isNotEmpty) {
+          entry.status = VsdcQueueStatus.synced;
+          entry.retryCount = 0;
+          entry.lastError = '';
+          changed = true;
+        }
+      } else {
+        final previousStatus = entry.status;
+        if (previousStatus == VsdcQueueStatus.synced ||
+            previousStatus == VsdcQueueStatus.inFlight) {
+          entry.status = VsdcQueueStatus.pending;
+          if (previousStatus == VsdcQueueStatus.synced) entry.retryCount = 0;
+          changed = true;
+        }
+        if (entry.payloadJson.trim().isEmpty) {
+          entry.payloadJson = jsonEncode(
+            buildVsdcSalePayload(
+              sale: sale,
+              settings: settings,
+              user: currentUser,
+            ),
+          );
+          changed = true;
+        }
+      }
+      if (changed) {
+        entry.updatedAt = now;
+        if (persist) _persistQueueEntry(entry);
+      }
+      next.add(entry);
+    }
+    for (final orphan in existing.values) {
+      if (persist) _persistDeleteQueueEntry(orphan.id);
+    }
+    vsdcQueue = next;
+    _sortQueue();
+  }
+
+  bool _refreshQueuePayload(Sale sale, {bool resetFailed = false}) {
+    final entry = _ensureQueueEntry(sale);
+    if (entry.status == VsdcQueueStatus.inFlight) return false;
+    var changed = false;
+    final payload = jsonEncode(
+      buildVsdcSalePayload(
+        sale: sale,
+        settings: settings,
+        user: currentUser,
+      ),
+    );
+    if (entry.payloadJson != payload) {
+      entry.payloadJson = payload;
+      changed = true;
+    }
+    if (resetFailed && entry.status == VsdcQueueStatus.failed) {
+      entry.status = VsdcQueueStatus.pending;
+      entry.retryCount = 0;
+      entry.lastError = '';
+      changed = true;
+    }
+    if (changed) {
+      entry.updatedAt = _stampNow();
+      _persistQueueEntry(entry);
+    }
+    return true;
+  }
+
+  void _refreshQueueForSettings() {
+    for (final entry in vsdcQueue) {
+      final sale = saleByInvc(entry.invcNo);
+      if (sale == null || sale.sent) continue;
+      _refreshQueuePayload(sale, resetFailed: true);
+    }
+  }
+
+  String? _vsdcConfigError() {
+    final url = settings.serverUrl.trim();
+    if (url.isEmpty) return 'VSDC server URL is not configured.';
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty) {
+      return 'Enter a valid VSDC server URL.';
+    }
+    if (settings.tin.trim().isEmpty) return 'Taxpayer TIN is not configured.';
+    if (settings.cmcKey.trim().isEmpty) return 'CMC key is not configured.';
+    return null;
+  }
+
+  bool _settingsRequireVsdcRetry(DeviceSettings previous, DeviceSettings next) =>
+      previous.tin.trim() != next.tin.trim() ||
+      previous.bhfId.trim() != next.bhfId.trim() ||
+      previous.deviceSerial.trim() != next.deviceSerial.trim() ||
+      previous.serverUrl.trim() != next.serverUrl.trim() ||
+      previous.cmcKey.trim() != next.cmcKey.trim() ||
+      previous.demoMode != next.demoMode;
+
+  void _cancelVsdcTimer() {
+    _vsdcRetryTimer?.cancel();
+    _vsdcRetryTimer = null;
+  }
+
+  void _scheduleVsdcRetry() {
+    _cancelVsdcTimer();
+    if (settings.demoMode || _closing || !_coreReady) return;
+    final now = _vsdcClock();
+    DateTime? earliest;
+    for (final entry in vsdcQueue) {
+      if (entry.status != VsdcQueueStatus.pending) continue;
+      final updated = parseStamp(entry.updatedAt) ?? now;
+      final due = updated.add(_retryDelay(entry.retryCount));
+      if (earliest == null || due.isBefore(earliest)) earliest = due;
+    }
+    if (earliest == null) return;
+    final diff = earliest.difference(now);
+    final wait = diff.isNegative ? Duration.zero : diff;
+    _vsdcRetryTimer = Timer(wait, () {
+      _vsdcRetryTimer = null;
+      unawaited(_runAutoVsdcSync());
+    });
+  }
+
+  void _startVsdcSyncIfNeeded() {
+    if (!_coreReady || _closing || settings.demoMode) return;
+    unawaited(_runAutoVsdcSync());
+  }
+
+  Future<VsdcSyncSummary> _runAutoVsdcSync() =>
+      syncPendingVsdc(includeFailed: false, force: false);
+
+  Future<T> _enqueueVsdc<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    final next = _vsdcTail.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stack) {
+        completer.completeError(error, stack);
+      }
+    });
+    _vsdcTail = next.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return completer.future;
+  }
+
   void _saveItems() {
     final repo = _productRepository;
     if (!_productsReady || repo == null) return;
@@ -398,11 +893,6 @@ class AppStore extends ChangeNotifier {
 
   static String _itemKey(String itemCd) => itemCd.trim().toLowerCase();
 
-  void _saveCustomers() => _prefs.setString(
-      _kCustomers, jsonEncode(customers.map((e) => e.toJson()).toList()));
-  void _saveSales() =>
-      _prefs.setString(_kSales, jsonEncode(sales.map((e) => e.toJson()).toList()));
-
   Map<String, dynamic>? _readRawMap(String key) {
     final raw = _prefs.getString(key);
     if (raw == null) return null;
@@ -451,36 +941,58 @@ class AppStore extends ChangeNotifier {
     }
     if (match == null) return 'Unknown user ID. Check your credentials and try again.';
     if (!match.useYn) return 'This user is disabled. Contact the administrator.';
-    if (match.pwd != password) return 'Incorrect password. Please try again.';
+    final storedPassword = match.pwd;
+    if (!PasswordHasher.verifyPassword(password, storedPassword)) {
+      return 'Incorrect password. Please try again.';
+    }
+    if (!PasswordHasher.isHashed(storedPassword)) {
+      match.pwd = PasswordHasher.hashPassword(password);
+      _persistUser(match);
+    }
     currentUser = match;
     _prefs.setString(_kSession, match.userId);
     notifyListeners();
+    _startVsdcSyncIfNeeded();
     return null;
   }
 
   void logout() {
     currentUser = null;
     _prefs.remove(_kSession);
+    _cancelVsdcTimer();
     notifyListeners();
   }
 
   String? changePassword(String currentPwd, String newPwd) {
     final user = currentUser;
     if (user == null) return 'No signed-in user.';
-    if (user.pwd != currentPwd) return 'Current password is incorrect.';
+    if (!PasswordHasher.verifyPassword(currentPwd, user.pwd)) {
+      return 'Current password is incorrect.';
+    }
     if (newPwd.length < 4) return 'New password must be at least 4 characters.';
     if (newPwd == currentPwd) {
       return 'New password must be different from the current password.';
     }
-    user.pwd = newPwd;
-    _saveUsers();
+    user.pwd = PasswordHasher.hashPassword(newPwd);
+    _persistUser(user);
     notifyListeners();
     return null;
   }
 
   void updateSettings(DeviceSettings updated) {
+    final previous = settings;
     settings = updated;
-    _saveSettings();
+    _persistSettings();
+    if (_settingsRequireVsdcRetry(previous, updated)) {
+      _refreshQueueForSettings();
+      if (updated.demoMode) {
+        _cancelVsdcTimer();
+      } else {
+        unawaited(syncPendingVsdc(includeFailed: true, force: true));
+      }
+    } else if (updated.demoMode) {
+      _cancelVsdcTimer();
+    }
     notifyListeners();
   }
 
@@ -492,6 +1004,22 @@ class AppStore extends ChangeNotifier {
     if (invcNo == null) return null;
     for (final sale in sales) {
       if (sale.invcNo == invcNo) return sale;
+    }
+    return null;
+  }
+
+  /// Finds the customer record behind an invoice so documents can include
+  /// contact details captured at sale time.
+  Customer? customerForSale(Sale sale) {
+    for (final customer in customers) {
+      if (customer.custTin == sale.custTin && customer.custNm == sale.custNm) {
+        return customer;
+      }
+    }
+    if (sale.custTin.isNotEmpty) {
+      for (final customer in customers) {
+        if (customer.custTin == sale.custTin) return customer;
+      }
     }
     return null;
   }
@@ -522,7 +1050,7 @@ class AppStore extends ChangeNotifier {
         pkg: 0,
         qtyUnitCd: draft.item.qtyUnitCd,
         qty: draft.qty,
-        prc: draft.item.dftPrc,
+        prc: draft.price,
         splyAmt: line.splyAmt,
         dcRt: draft.discountRate,
         dcAmt: line.dcAmt,
@@ -597,10 +1125,12 @@ class AppStore extends ChangeNotifier {
       _adjustStock(draft.item.itemCd, -draft.qty);
     }
     sales.insert(0, sale);
-    _saveSettings();
+    _persistSettings();
     _saveItems();
-    _saveSales();
+    _persistSale(sale);
+    _enqueueSaleForVsdc(sale);
     notifyListeners();
+    _startVsdcSyncIfNeeded();
     return sale;
   }
 
@@ -629,7 +1159,12 @@ class AppStore extends ChangeNotifier {
           dftPrc: line.prc,
         );
       }
-      drafts.add(SaleDraft(item: source, qty: qty, discountRate: line.dcRt));
+      drafts.add(SaleDraft(
+        item: source,
+        qty: qty,
+        discountRate: line.dcRt,
+        unitPrice: line.prc,
+      ));
     }
     if (drafts.isEmpty) return null;
 
@@ -666,31 +1201,275 @@ class AppStore extends ChangeNotifier {
       _adjustStock(draft.item.itemCd, draft.qty);
     }
     sales.insert(0, credit);
-    _saveSettings();
+    _persistSettings();
     _saveItems();
-    _saveSales();
+    _persistSale(credit);
+    _enqueueSaleForVsdc(credit);
+    if (isFull) {
+      _persistSale(original);
+      if (!original.sent) _refreshQueuePayload(original);
+    }
     notifyListeners();
+    _startVsdcSyncIfNeeded();
     return credit;
   }
 
-  /// Simulates the VSDC submission of unsent receipts. Marks invoices as sent
-  /// and moves pending sales to the approved (02) status.
-  int sendToRra({int? invcNo}) {
-    final stamp = nowStamp();
-    var count = 0;
-    for (final sale in sales) {
+  bool get isVsdcSyncing => _vsdcSyncing;
+
+  int get pendingVsdcCount => sales.where((sale) => !sale.sent).length;
+
+  int get pendingQueueCount => vsdcQueue
+      .where(
+        (entry) =>
+            entry.status == VsdcQueueStatus.pending ||
+            entry.status == VsdcQueueStatus.inFlight,
+      )
+      .length;
+
+  int get failedVsdcCount => vsdcQueue
+      .where((entry) => entry.status == VsdcQueueStatus.failed)
+      .length;
+
+  String? get vsdcLastError {
+    String? pendingError;
+    for (final entry in vsdcQueue.reversed) {
+      final error = entry.lastError.trim();
+      if (error.isEmpty) continue;
+      if (entry.status == VsdcQueueStatus.failed) return error;
+      pendingError ??= error;
+    }
+    return pendingError;
+  }
+
+  Future<void> waitForVsdc() => _vsdcTail;
+
+  Future<VsdcSyncSummary> syncPendingVsdc({
+    int? invcNo,
+    bool includeFailed = true,
+    bool force = true,
+  }) =>
+      _enqueueVsdc(
+        () => _syncPendingVsdcLocked(
+          invcNo: invcNo,
+          includeFailed: includeFailed,
+          force: force,
+        ),
+      );
+
+  Future<VsdcSyncSummary> _syncPendingVsdcLocked({
+    int? invcNo,
+    required bool includeFailed,
+    required bool force,
+  }) async {
+    if (settings.demoMode) {
+      return _simulatePendingVsdc(
+        invcNo: invcNo,
+        includeFailed: includeFailed,
+      );
+    }
+    final candidates = vsdcQueue.where((entry) {
+      if (invcNo != null && entry.invcNo != invcNo) return false;
+      final sale = saleByInvc(entry.invcNo);
+      if (sale == null) return true;
+      if (sale.sent) return true;
+      if (entry.status == VsdcQueueStatus.synced ||
+          entry.status == VsdcQueueStatus.inFlight) {
+        return false;
+      }
+      if (entry.status == VsdcQueueStatus.failed && !includeFailed) {
+        return false;
+      }
+      if (!force &&
+          entry.status == VsdcQueueStatus.pending &&
+          !_isQueueEntryDue(entry)) {
+        return false;
+      }
+      return true;
+    }).toList();
+    if (candidates.isEmpty) {
+      _scheduleVsdcRetry();
+      return VsdcSyncSummary(pending: pendingQueueCount);
+    }
+    _vsdcSyncing = true;
+    notifyListeners();
+    var attempted = 0;
+    var submitted = 0;
+    var failed = 0;
+    final configError = _vsdcConfigError();
+    for (final entry in candidates) {
+      final sale = saleByInvc(entry.invcNo);
+      if (sale == null) {
+        vsdcQueue.removeWhere((item) => item.id == entry.id);
+        _persistDeleteQueueEntry(entry.id);
+        continue;
+      }
+      if (sale.sent) {
+        _markQueueSynced(entry);
+        continue;
+      }
+      attempted += 1;
+      if (configError != null) {
+        entry.status = VsdcQueueStatus.failed;
+        entry.lastError = configError;
+        entry.updatedAt = _stampNow();
+        _persistQueueEntry(entry);
+        failed += 1;
+        continue;
+      }
+      final payload = buildVsdcSalePayload(
+        sale: sale,
+        settings: settings,
+        user: currentUser,
+      );
+      entry.payloadJson = jsonEncode(payload);
+      entry.status = VsdcQueueStatus.inFlight;
+      entry.lastError = '';
+      entry.updatedAt = _stampNow();
+      _persistQueueEntry(entry);
+      final requestSettings = DeviceSettings.fromJson(settings.toJson());
+      try {
+        final result = await _vsdcClient.saveSales(
+          settings: requestSettings,
+          payload: payload,
+        );
+        if (result.success) {
+          _applyVsdcSuccess(sale, result);
+          _persistSale(sale);
+          _markQueueSynced(entry);
+          _raiseLastRcptNo(result.rcptNo);
+          _raiseLastRcptNo(result.totRcptNo);
+          submitted += 1;
+        } else {
+          entry.status = VsdcQueueStatus.failed;
+          entry.lastError = result.resultMsg.trim().isNotEmpty
+              ? result.resultMsg.trim()
+              : 'VSDC rejected receipt (${result.resultCd}).';
+          entry.updatedAt = _stampNow();
+          sale.vsdcResultCd = result.resultCd;
+          sale.vsdcResultMsg = entry.lastError;
+          sale.vsdcResultDt = result.resultDt.trim().isNotEmpty
+              ? result.resultDt.trim()
+              : entry.updatedAt;
+          _persistSale(sale);
+          _persistQueueEntry(entry);
+          failed += 1;
+        }
+      } on VsdcRequestException catch (error) {
+        entry.updatedAt = _stampNow();
+        if (error.retryable) {
+          entry.status = VsdcQueueStatus.pending;
+          entry.retryCount += 1;
+        } else {
+          entry.status = VsdcQueueStatus.failed;
+        }
+        entry.lastError = error.message;
+        _persistQueueEntry(entry);
+        failed += 1;
+      } catch (error) {
+        entry.status = VsdcQueueStatus.pending;
+        entry.retryCount += 1;
+        entry.lastError = 'VSDC submission failed. Receipt queued for retry.';
+        entry.updatedAt = _stampNow();
+        _persistQueueEntry(entry);
+        failed += 1;
+        debugPrint('Unexpected VSDC submission error: $error');
+      }
+    }
+    _vsdcSyncing = false;
+    _scheduleVsdcRetry();
+    notifyListeners();
+    return VsdcSyncSummary(
+      attempted: attempted,
+      submitted: submitted,
+      failed: failed,
+      pending: pendingQueueCount,
+    );
+  }
+
+  VsdcSyncSummary _simulatePendingVsdc({
+    int? invcNo,
+    bool includeFailed = true,
+  }) {
+    final stamp = _stampNow();
+    var nextRcpt = settings.lastRcptNo;
+    var submitted = 0;
+    for (final sale in sales.reversed.toList()) {
       if (invcNo != null && sale.invcNo != invcNo) continue;
       if (sale.sent) continue;
-      sale.sent = true;
-      sale.sentDt = stamp;
-      if (sale.salesSttsCd == '01') sale.salesSttsCd = '02';
-      count += 1;
+      final entry = _ensureQueueEntry(sale);
+      if (!includeFailed && entry.status == VsdcQueueStatus.failed) continue;
+      nextRcpt += 1;
+      final result = VsdcSaveResult(
+        resultCd: '000',
+        resultMsg: 'Demo submission accepted.',
+        resultDt: stamp,
+        rcptNo: nextRcpt,
+        totRcptNo: nextRcpt,
+        intrlData: 'DEMO${sale.invcNo.toString().padLeft(8, '0')}',
+        rcptSign: 'DEMO-SIGN-${sale.invcNo}',
+        vsdcRcptPbctDate: stamp,
+        sdcId: 'DEMO-SDC',
+        mrcNo: 'DEMO-MRC',
+      );
+      _applyVsdcSuccess(sale, result);
+      _persistSale(sale);
+      _markQueueSynced(entry);
+      submitted += 1;
     }
-    if (count > 0) {
-      _saveSales();
-      notifyListeners();
+    if (nextRcpt != settings.lastRcptNo) {
+      settings = settings.copyWith(lastRcptNo: nextRcpt);
+      _persistSettings();
     }
-    return count;
+    if (submitted > 0) notifyListeners();
+    return VsdcSyncSummary(
+      attempted: submitted,
+      submitted: submitted,
+      pending: pendingQueueCount,
+    );
+  }
+
+  void _applyVsdcSuccess(Sale sale, VsdcSaveResult result) {
+    final fallback = _stampNow();
+    final stamp = result.resultDt.trim().isNotEmpty
+        ? result.resultDt.trim()
+        : fallback;
+    sale.sent = true;
+    sale.sentDt = stamp;
+    if (sale.salesSttsCd == '01') sale.salesSttsCd = '02';
+    sale.rcptNo = result.rcptNo;
+    sale.totRcptNo = result.totRcptNo;
+    sale.intrlData = result.intrlData;
+    sale.rcptSign = result.rcptSign;
+    sale.vsdcRcptPbctDate = result.vsdcRcptPbctDate;
+    sale.sdcId = result.sdcId;
+    sale.mrcNo = result.mrcNo;
+    sale.vsdcResultCd = result.resultCd;
+    sale.vsdcResultMsg = result.resultMsg;
+    sale.vsdcResultDt = result.resultDt.trim().isNotEmpty
+        ? result.resultDt.trim()
+        : stamp;
+  }
+
+  void _markQueueSynced(VsdcQueueEntry entry) {
+    entry.status = VsdcQueueStatus.synced;
+    entry.retryCount = 0;
+    entry.lastError = '';
+    entry.updatedAt = _stampNow();
+    _persistQueueEntry(entry);
+  }
+
+  void _raiseLastRcptNo(int value) {
+    if (value <= settings.lastRcptNo) return;
+    settings = settings.copyWith(lastRcptNo: value);
+    _persistSettings();
+  }
+
+  int sendToRra({int? invcNo}) {
+    if (!settings.demoMode) {
+      unawaited(syncPendingVsdc(invcNo: invcNo, includeFailed: true));
+      return 0;
+    }
+    return _simulatePendingVsdc(invcNo: invcNo).submitted;
   }
 
   bool modifySale(
@@ -701,13 +1480,17 @@ class AppStore extends ChangeNotifier {
   }) {
     final sale = saleByInvc(invcNo);
     if (sale == null || sale.sent) return false;
+    final entry = queueEntryForSale(invcNo);
+    if (entry?.status == VsdcQueueStatus.inFlight) return false;
     sale.custTin = customer.custTin;
     sale.custNm = customer.custNm;
     sale.custBhfId = customer.custBhfId;
     sale.pmtTyCd = pmtTyCd;
     sale.remark = remark;
-    _saveSales();
+    _persistSale(sale);
+    _refreshQueuePayload(sale, resetFailed: true);
     notifyListeners();
+    _startVsdcSyncIfNeeded();
     return true;
   }
 
@@ -716,6 +1499,10 @@ class AppStore extends ChangeNotifier {
     if (sale == null) return 'Invoice not found.';
     if (sale.sent) {
       return 'Sent invoices cannot be deleted. Issue a credit note or cancellation instead.';
+    }
+    final entry = queueEntryForSale(invcNo);
+    if (entry?.status == VsdcQueueStatus.inFlight) {
+      return 'This invoice is being submitted to VSDC. Wait before deleting it.';
     }
     for (final line in sale.items) {
       _adjustStock(line.itemCd, sale.isCreditNote ? -line.qty : line.qty);
@@ -727,8 +1514,16 @@ class AppStore extends ChangeNotifier {
       }
     }
     sales.removeWhere((s) => s.invcNo == invcNo);
+    vsdcQueue.removeWhere((item) => item.invcNo == invcNo);
     _saveItems();
-    _saveSales();
+    _persistDeleteSale(invcNo);
+    if (sale.isCreditNote && sale.orgInvcNo > 0) {
+      final original = saleByInvc(sale.orgInvcNo);
+      if (original != null) {
+        _persistSale(original);
+        if (!original.sent) _refreshQueuePayload(original);
+      }
+    }
     notifyListeners();
     return null;
   }
@@ -1059,11 +1854,12 @@ class AppStore extends ChangeNotifier {
     if (item.isEmpty) return 'Item was not found.';
     final target = item.first;
     final key = _itemKey(target.itemCd);
+    List<ProductImage>? normalizedImages;
     if (images != null) {
-      final normalized = <ProductImage>[];
+      normalizedImages = <ProductImage>[];
       for (var i = 0; i < images.length; i++) {
         final image = images[i];
-        normalized.add(
+        normalizedImages.add(
           image.copyWith(
             itemCd: target.itemCd,
             sortOrder: i,
@@ -1071,20 +1867,17 @@ class AppStore extends ChangeNotifier {
           ),
         );
       }
-      if (normalized.isNotEmpty) {
-        var primaryIndex = normalized.indexWhere((image) => image.isPrimary);
+      if (normalizedImages.isNotEmpty) {
+        var primaryIndex =
+            normalizedImages.indexWhere((image) => image.isPrimary);
         if (primaryIndex < 0) primaryIndex = 0;
-        for (var i = 0; i < normalized.length; i++) {
-          normalized[i] = normalized[i].copyWith(isPrimary: i == primaryIndex);
+        for (var i = 0; i < normalizedImages.length; i++) {
+          normalizedImages[i] =
+              normalizedImages[i].copyWith(isPrimary: i == primaryIndex);
         }
       }
-      if (normalized.isEmpty) {
-        _imagesByItem.remove(key);
-      } else {
-        _imagesByItem[key] = normalized;
-      }
-      _persistImages(target.itemCd, normalized);
     }
+    List<ProductLocation>? normalizedAllocations;
     if (allocations != null) {
       final aggregated = <String, double>{};
       for (final allocation in allocations) {
@@ -1098,7 +1891,7 @@ class AppStore extends ChangeNotifier {
         aggregated[allocation.locationId] =
             (aggregated[allocation.locationId] ?? 0) + allocation.quantity;
       }
-      final normalized = <ProductLocation>[
+      normalizedAllocations = <ProductLocation>[
         for (final entry in aggregated.entries)
           ProductLocation(
             itemCd: target.itemCd,
@@ -1106,17 +1899,30 @@ class AppStore extends ChangeNotifier {
             quantity: ((entry.value * 100).round() / 100),
           ),
       ];
-      final total = normalized.fold<double>(0, (sum, entry) => sum + entry.quantity);
+    }
+    if (normalizedImages != null) {
+      if (normalizedImages.isEmpty) {
+        _imagesByItem.remove(key);
+      } else {
+        _imagesByItem[key] = normalizedImages;
+      }
+      _persistImages(target.itemCd, normalizedImages);
+    }
+    if (normalizedAllocations != null) {
+      final total = normalizedAllocations.fold<double>(
+        0,
+        (sum, entry) => sum + entry.quantity,
+      );
       if (total > target.stock) {
         target.stock = total;
         _persistUpsert(target);
       }
-      if (normalized.isEmpty) {
+      if (normalizedAllocations.isEmpty) {
         _allocationsByItem.remove(key);
       } else {
-        _allocationsByItem[key] = normalized;
+        _allocationsByItem[key] = normalizedAllocations;
       }
-      _persistAllocations(target.itemCd, normalized);
+      _persistAllocations(target.itemCd, normalizedAllocations);
     }
     notifyListeners();
     return null;
@@ -1437,6 +2243,8 @@ class AppStore extends ChangeNotifier {
     final code = item.itemCd.trim();
     if (code.isEmpty) return 'Item code is required.';
     if (item.itemNm.trim().isEmpty) return 'Item name is required.';
+    final rangeError = item.priceRangeError;
+    if (rangeError != null) return rangeError;
     if (items.any((i) => i.itemCd.trim().toLowerCase() == code.toLowerCase())) {
       return 'An item with this code already exists.';
     }
@@ -1464,6 +2272,8 @@ class AppStore extends ChangeNotifier {
     final code = updated.itemCd.trim();
     if (code.isEmpty) return 'Item code is required.';
     if (updated.itemNm.trim().isEmpty) return 'Item name is required.';
+    final rangeError = updated.priceRangeError;
+    if (rangeError != null) return rangeError;
     if (code.toLowerCase() != previousCode.toLowerCase() &&
         items.any((i) => i.itemCd.toLowerCase() == code.toLowerCase())) {
       return 'An item with this code already exists.';
@@ -1619,14 +2429,34 @@ class AppStore extends ChangeNotifier {
   }
 
   String? addCustomer(Customer customer) {
-    if (customer.custNm.trim().isEmpty) return 'Customer name is required.';
-    if (customer.custTin.trim().isEmpty) return 'Customer TIN is required (use NA for walk-in).';
-    if (customers.any((c) => c.custTin.toLowerCase() == customer.custTin.trim().toLowerCase() &&
-        customer.custTin.trim().toUpperCase() != 'NA')) {
+    final trimNo = customer.custNo.trim();
+    final trimTin = customer.custTin.trim();
+    final trimNm = customer.custNm.trim();
+    if (trimNm.isEmpty) return 'Customer name is required.';
+    if (trimTin.isEmpty) return 'Customer TIN is required (use NA for walk-in).';
+    if (trimNo.isEmpty) return 'Customer number is required.';
+    if (customers.any((c) => c.custNo == trimNo)) {
+      return 'Customer number already exists.';
+    }
+    final isWalkIn = trimTin.toUpperCase() == 'NA';
+    if (!isWalkIn &&
+        customers.any(
+          (c) => c.custTin.trim().toLowerCase() == trimTin.toLowerCase(),
+        )) {
       return 'A customer with this TIN already exists.';
     }
-    customers.add(customer);
-    _saveCustomers();
+    final normalized = Customer(
+      custNo: trimNo,
+      custTin: isWalkIn ? 'NA' : trimTin,
+      custNm: trimNm,
+      custBhfId: customer.custBhfId,
+      adrs: customer.adrs.trim(),
+      telNo: customer.telNo.trim(),
+      email: customer.email.trim(),
+      useYn: customer.useYn,
+    );
+    customers.add(normalized);
+    _persistCustomer(normalized);
     notifyListeners();
     return null;
   }
@@ -1634,9 +2464,37 @@ class AppStore extends ChangeNotifier {
   String? updateCustomer(String originalNo, Customer updated) {
     final index = customers.indexWhere((c) => c.custNo == originalNo);
     if (index < 0) return 'Customer not found.';
-    if (updated.custNm.trim().isEmpty) return 'Customer name is required.';
-    customers[index] = updated;
-    _saveCustomers();
+    final trimNo = updated.custNo.trim();
+    final trimTin = updated.custTin.trim();
+    final trimNm = updated.custNm.trim();
+    if (trimNm.isEmpty) return 'Customer name is required.';
+    if (trimTin.isEmpty) return 'Customer TIN is required (use NA for walk-in).';
+    if (trimNo.isEmpty) return 'Customer number is required.';
+    if (trimNo != originalNo &&
+        customers.any((c) => c.custNo == trimNo)) {
+      return 'Customer number already exists.';
+    }
+    final isWalkIn = trimTin.toUpperCase() == 'NA';
+    if (!isWalkIn &&
+        customers.any(
+          (c) =>
+              c.custNo != originalNo &&
+              c.custTin.trim().toLowerCase() == trimTin.toLowerCase(),
+        )) {
+      return 'A customer with this TIN already exists.';
+    }
+    final normalized = Customer(
+      custNo: trimNo,
+      custTin: isWalkIn ? 'NA' : trimTin,
+      custNm: trimNm,
+      custBhfId: updated.custBhfId,
+      adrs: updated.adrs.trim(),
+      telNo: updated.telNo.trim(),
+      email: updated.email.trim(),
+      useYn: updated.useYn,
+    );
+    customers[index] = normalized;
+    _persistCustomer(normalized, previousCustNo: originalNo);
     notifyListeners();
     return null;
   }
@@ -1652,7 +2510,7 @@ class AppStore extends ChangeNotifier {
       return 'This customer is referenced by existing invoices.';
     }
     customers.removeWhere((c) => c.custNo == custNo);
-    _saveCustomers();
+    _persistDeleteCustomer(custNo);
     notifyListeners();
     return null;
   }
@@ -1662,50 +2520,94 @@ class AppStore extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   String? addUser(AppUser user) {
-    if (user.userId.trim().isEmpty) return 'User ID is required.';
-    if (user.userNm.trim().isEmpty) return 'Full name is required.';
-    if (user.pwd.isEmpty) return 'Password is required.';
-    if (users.any((u) => u.userId.toLowerCase() == user.userId.trim().toLowerCase())) {
+    final userId = user.userId.trim();
+    final userNm = user.userNm.trim();
+    final rawPwd = user.pwd;
+    if (userId.isEmpty) return 'User ID is required.';
+    if (userNm.isEmpty) return 'Full name is required.';
+    if (rawPwd.isEmpty) return 'Password is required.';
+    if (!PasswordHasher.isHashed(rawPwd) && rawPwd.length < 4) {
+      return 'Password must be at least 4 characters.';
+    }
+    if (users.any((u) => u.userId.toLowerCase() == userId.toLowerCase())) {
       return 'This user ID already exists.';
     }
-    users.add(user);
-    _saveUsers();
+    final normalized = AppUser(
+      userId: userId,
+      userNm: userNm,
+      pwd: PasswordHasher.isHashed(rawPwd)
+          ? rawPwd
+          : PasswordHasher.hashPassword(rawPwd),
+      role: user.role,
+      useYn: user.useYn,
+    );
+    users.add(normalized);
+    _persistUser(normalized);
     notifyListeners();
     return null;
   }
 
   String? updateUser(String originalId, AppUser updated) {
-    final index = users.indexWhere((u) => u.userId == originalId);
+    final index = users.indexWhere(
+      (u) => u.userId.toLowerCase() == originalId.toLowerCase(),
+    );
     if (index < 0) return 'User not found.';
-    if (updated.userId.trim().isEmpty) return 'User ID is required.';
-    if (updated.userNm.trim().isEmpty) return 'Full name is required.';
-    if (updated.pwd.isEmpty) return 'Password is required.';
-    if (originalId != updated.userId &&
-        users.any((u) => u.userId == updated.userId)) {
+    final userId = updated.userId.trim();
+    final userNm = updated.userNm.trim();
+    final rawPwd = updated.pwd;
+    if (userId.isEmpty) return 'User ID is required.';
+    if (userNm.isEmpty) return 'Full name is required.';
+    if (rawPwd.isEmpty) return 'Password is required.';
+    if (!PasswordHasher.isHashed(rawPwd) && rawPwd.length < 4) {
+      return 'Password must be at least 4 characters.';
+    }
+    if (originalId.toLowerCase() != userId.toLowerCase() &&
+        users.any(
+          (u) => u.userId.toLowerCase() == userId.toLowerCase(),
+        )) {
       return 'This user ID already exists.';
     }
     final previous = users[index];
-    users[index] = updated;
-    if (identical(currentUser, previous)) {
-      currentUser = updated;
+    final isCurrent = currentUser?.userId.toLowerCase() ==
+        previous.userId.toLowerCase();
+    if (isCurrent && !updated.useYn) {
+      return 'You cannot disable the signed-in user.';
     }
-    _saveUsers();
+    final normalized = AppUser(
+      userId: userId,
+      userNm: userNm,
+      pwd: PasswordHasher.isHashed(rawPwd)
+          ? rawPwd
+          : PasswordHasher.hashPassword(rawPwd),
+      role: updated.role,
+      useYn: updated.useYn,
+    );
+    users[index] = normalized;
+    if (isCurrent) {
+      currentUser = normalized;
+      if (previous.userId != userId) {
+        unawaited(_prefs.setString(_kSession, userId));
+      }
+    }
+    _persistUser(normalized, previousUserId: originalId);
     notifyListeners();
     return null;
   }
 
   String? deleteUser(String userId) {
-    if (currentUser?.userId == userId) {
+    if (currentUser?.userId.toLowerCase() == userId.toLowerCase()) {
       return 'You cannot delete the signed-in user.';
     }
-    final target = users.where((u) => u.userId == userId).toList();
+    final target = users
+        .where((u) => u.userId.toLowerCase() == userId.toLowerCase())
+        .toList();
     if (target.isEmpty) return 'User not found.';
     if (target.first.role == 'Administrator' &&
         users.where((u) => u.role == 'Administrator' && u.useYn).length <= 1) {
       return 'At least one active administrator is required.';
     }
-    users.removeWhere((u) => u.userId == userId);
-    _saveUsers();
+    users.removeWhere((u) => u.userId.toLowerCase() == userId.toLowerCase());
+    _persistDeleteUser(target.first.userId);
     notifyListeners();
     return null;
   }

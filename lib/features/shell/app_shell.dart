@@ -10,6 +10,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../services/hardware_scanner_detector.dart';
+import '../../shared/widgets/ui.dart';
 import '../customers/customers_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../environment/environment_pages.dart';
@@ -171,6 +172,7 @@ class _AppShellState extends State<AppShell> {
   Widget _page() => switch (_section) {
         AppSection.dashboard => DashboardPage(
             onOpenSales: () => _go(AppSection.sales),
+            onOpenPos: () => _go(AppSection.pos),
           ),
         AppSection.pos => PosPage(
             key: _posKey,
@@ -209,7 +211,7 @@ class _AppShellState extends State<AppShell> {
     );
 
     final store = StoreScope.of(context);
-    final pendingSales = store.sales.where((s) => !s.sent).length;
+    final pendingSales = store.pendingVsdcCount;
     final topActions = switch (_section) {
       AppSection.pos => [
           TopBarAction(
@@ -380,13 +382,27 @@ class _Sidebar extends StatelessWidget {
   final ValueChanged<AppSection> onSelect;
   final VoidCallback onToggleEnv;
 
+  Future<void> _confirmSignOut(BuildContext context) async {
+    final store = StoreScope.of(context);
+    final ok = await confirmDialog(
+      context,
+      title: 'Sign out?',
+      message:
+          'You will be returned to the sign-in screen. Make sure your work is saved before signing out.',
+      confirmLabel: 'Sign Out',
+      destructive: true,
+    );
+    if (!context.mounted || !ok) return;
+    store.logout();
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final user = store.currentUser;
     final signOut = IconButton(
       tooltip: 'Sign out',
-      onPressed: store.logout,
+      onPressed: () => _confirmSignOut(context),
       icon: const Icon(Icons.logout_rounded, size: 18, color: Colors.white60),
       splashRadius: 18,
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -494,6 +510,13 @@ class _Sidebar extends StatelessWidget {
                 child: ListView(
                   padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 8),
                   children: [
+                    _NavTile(
+                      icon: Icons.dashboard_outlined,
+                      label: 'Dashboard',
+                      active: section == AppSection.dashboard,
+                      collapsed: !expanded,
+                      onTap: () => onSelect(AppSection.dashboard),
+                    ),
                     _NavTile(
                       icon: Icons.point_of_sale_rounded,
                       label: 'Point of Sale',

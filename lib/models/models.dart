@@ -32,6 +32,14 @@ double _asDouble(dynamic value) => value is num
     ? value.toDouble()
     : double.tryParse(value?.toString() ?? '') ?? 0;
 
+double? _asNullableDouble(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  final text = value.toString().trim();
+  if (text.isEmpty) return null;
+  return double.tryParse(text);
+}
+
 int _asInt(dynamic value) => value is int
     ? value
     : value is num
@@ -104,6 +112,13 @@ class DeviceSettings {
   String bhfNm;
   String deviceSerial;
   String serverUrl;
+  String cmcKey;
+  bool demoMode;
+  String contactAdrs;
+  String contactTel;
+  String contactEmail;
+  String website;
+  String logoBase64;
   int lastSaleInvcNo;
   int lastPchsInvcNo;
   int lastRcptNo;
@@ -115,10 +130,28 @@ class DeviceSettings {
     required this.bhfNm,
     required this.deviceSerial,
     required this.serverUrl,
+    this.cmcKey = '',
+    this.demoMode = true,
+    this.contactAdrs = '',
+    this.contactTel = '',
+    this.contactEmail = '',
+    this.website = '',
+    this.logoBase64 = '',
     this.lastSaleInvcNo = 0,
     this.lastPchsInvcNo = 0,
     this.lastRcptNo = 0,
   });
+
+  Uint8List? get logoBytes {
+    final raw = logoBase64.trim();
+    if (raw.isEmpty) return null;
+    try {
+      final bytes = base64Decode(raw);
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
 
   DeviceSettings copyWith({
     String? tin,
@@ -127,6 +160,13 @@ class DeviceSettings {
     String? bhfNm,
     String? deviceSerial,
     String? serverUrl,
+    String? cmcKey,
+    bool? demoMode,
+    String? contactAdrs,
+    String? contactTel,
+    String? contactEmail,
+    String? website,
+    String? logoBase64,
     int? lastSaleInvcNo,
     int? lastPchsInvcNo,
     int? lastRcptNo,
@@ -138,6 +178,13 @@ class DeviceSettings {
       bhfNm: bhfNm ?? this.bhfNm,
       deviceSerial: deviceSerial ?? this.deviceSerial,
       serverUrl: serverUrl ?? this.serverUrl,
+      cmcKey: cmcKey ?? this.cmcKey,
+      demoMode: demoMode ?? this.demoMode,
+      contactAdrs: contactAdrs ?? this.contactAdrs,
+      contactTel: contactTel ?? this.contactTel,
+      contactEmail: contactEmail ?? this.contactEmail,
+      website: website ?? this.website,
+      logoBase64: logoBase64 ?? this.logoBase64,
       lastSaleInvcNo: lastSaleInvcNo ?? this.lastSaleInvcNo,
       lastPchsInvcNo: lastPchsInvcNo ?? this.lastPchsInvcNo,
       lastRcptNo: lastRcptNo ?? this.lastRcptNo,
@@ -151,6 +198,15 @@ class DeviceSettings {
         bhfNm: _str(json['bhfNm']),
         deviceSerial: _str(json['deviceSerial']),
         serverUrl: _str(json['serverUrl'], 'https://sdcsandbox.rra.gov.rw'),
+        cmcKey: _str(json['cmcKey'] ?? json['cmc_key']),
+        demoMode: json.containsKey('demoMode') || json.containsKey('demo_mode')
+            ? _asBool(json['demoMode'] ?? json['demo_mode'])
+            : true,
+        contactAdrs: _str(json['contactAdrs']),
+        contactTel: _str(json['contactTel']),
+        contactEmail: _str(json['contactEmail']),
+        website: _str(json['website']),
+        logoBase64: _str(json['logoBase64']),
         lastSaleInvcNo: _asInt(json['lastSaleInvcNo']),
         lastPchsInvcNo: _asInt(json['lastPchsInvcNo']),
         lastRcptNo: _asInt(json['lastRcptNo']),
@@ -163,6 +219,13 @@ class DeviceSettings {
         'bhfNm': bhfNm,
         'deviceSerial': deviceSerial,
         'serverUrl': serverUrl,
+        'cmcKey': cmcKey,
+        'demoMode': demoMode,
+        'contactAdrs': contactAdrs,
+        'contactTel': contactTel,
+        'contactEmail': contactEmail,
+        'website': website,
+        'logoBase64': logoBase64,
         'lastSaleInvcNo': lastSaleInvcNo,
         'lastPchsInvcNo': lastPchsInvcNo,
         'lastRcptNo': lastRcptNo,
@@ -185,6 +248,8 @@ class Item {
   String expiryDate;
   List<String> aliases;
   double dftPrc;
+  double? minPrice;
+  double? maxPrice;
   double rrp;
   double stock;
   bool useYn;
@@ -205,6 +270,8 @@ class Item {
     this.expiryDate = '',
     List<String>? aliases,
     required this.dftPrc,
+    this.minPrice,
+    this.maxPrice,
     this.rrp = 0,
     this.stock = 0,
     this.useYn = true,
@@ -226,6 +293,8 @@ class Item {
         expiryDate: _str(json['expiryDate']),
         aliases: _asAliases(json['aliases'] ?? json['alias']),
         dftPrc: _asDouble(json['dftPrc']),
+        minPrice: _asNullableDouble(json['minPrice'] ?? json['min_price']),
+        maxPrice: _asNullableDouble(json['maxPrice'] ?? json['max_price']),
         rrp: _asDouble(json['rrp']),
         stock: _asDouble(json['stock']),
         useYn: json.containsKey('useYn') ? _asBool(json['useYn']) : true,
@@ -247,10 +316,39 @@ class Item {
         'expiryDate': expiryDate,
         'aliases': aliases,
         'dftPrc': dftPrc,
+        'minPrice': minPrice,
+        'maxPrice': maxPrice,
         'rrp': rrp,
         'stock': stock,
         'useYn': useYn,
       };
+
+  static String? validatePriceRange(double? min, double? max) {
+    if (min == null && max == null) return null;
+    if (min == null || max == null) {
+      return 'Enter both minimum and maximum prices, or leave both empty.';
+    }
+    if (!min.isFinite || !max.isFinite) {
+      return 'Price range values must be valid numbers.';
+    }
+    if (min < 0 || max < 0) return 'Prices cannot be negative.';
+    if (min > max) return 'Minimum price cannot exceed maximum price.';
+    return null;
+  }
+
+  String? get priceRangeError => validatePriceRange(minPrice, maxPrice);
+
+  bool get hasPriceRange =>
+      priceRangeError == null && minPrice != null && maxPrice != null;
+
+  bool get allowsPriceOverride =>
+      hasPriceRange &&
+      (maxPrice! > minPrice! || dftPrc != minPrice);
+
+  bool isPriceWithinRange(double price) {
+    if (!hasPriceRange) return true;
+    return price >= minPrice! && price <= maxPrice!;
+  }
 }
 
 class ItemClassification {
@@ -415,11 +513,35 @@ class SaleDraft {
   final Item item;
   final double qty;
   final double discountRate;
+  final double? unitPrice;
 
-  const SaleDraft({required this.item, required this.qty, this.discountRate = 0});
+  const SaleDraft({
+    required this.item,
+    required this.qty,
+    this.discountRate = 0,
+    this.unitPrice,
+  });
+
+  double get price {
+    final override = unitPrice;
+    if (override != null) return override;
+    return item.dftPrc;
+  }
+
+  SaleDraft copyWith({
+    double? qty,
+    double? discountRate,
+    double? unitPrice,
+  }) =>
+      SaleDraft(
+        item: item,
+        qty: qty ?? this.qty,
+        discountRate: discountRate ?? this.discountRate,
+        unitPrice: unitPrice ?? this.unitPrice,
+      );
 
   TaxLine get line => TaxEngine.calculateLine(
-        price: item.dftPrc,
+        price: price,
         qty: qty,
         discountRate: discountRate,
         taxType: item.taxTyCd,
@@ -458,6 +580,16 @@ class Sale {
   double totAmt;
   bool sent;
   String sentDt;
+  int rcptNo;
+  int totRcptNo;
+  String intrlData;
+  String rcptSign;
+  String vsdcRcptPbctDate;
+  String sdcId;
+  String mrcNo;
+  String vsdcResultCd;
+  String vsdcResultMsg;
+  String vsdcResultDt;
   List<SaleItem> items;
 
   Sale({
@@ -492,8 +624,21 @@ class Sale {
     this.totAmt = 0,
     this.sent = false,
     this.sentDt = '',
+    this.rcptNo = 0,
+    this.totRcptNo = 0,
+    this.intrlData = '',
+    this.rcptSign = '',
+    this.vsdcRcptPbctDate = '',
+    this.sdcId = '',
+    this.mrcNo = '',
+    this.vsdcResultCd = '',
+    this.vsdcResultMsg = '',
+    this.vsdcResultDt = '',
     List<SaleItem>? items,
   }) : items = items ?? [];
+
+  bool get hasVsdcReceipt =>
+      rcptNo > 0 || intrlData.isNotEmpty || rcptSign.isNotEmpty;
 
   bool get isCreditNote => rcptTyCd == 'R';
   bool get isCanceled => salesSttsCd == '04';
@@ -559,6 +704,16 @@ class Sale {
         totAmt: _asDouble(json['totAmt']),
         sent: _asBool(json['sent']),
         sentDt: _str(json['sentDt']),
+        rcptNo: _asInt(json['rcptNo']),
+        totRcptNo: _asInt(json['totRcptNo']),
+        intrlData: _str(json['intrlData']),
+        rcptSign: _str(json['rcptSign']),
+        vsdcRcptPbctDate: _str(json['vsdcRcptPbctDate']),
+        sdcId: _str(json['sdcId']),
+        mrcNo: _str(json['mrcNo']),
+        vsdcResultCd: _str(json['vsdcResultCd']),
+        vsdcResultMsg: _str(json['vsdcResultMsg']),
+        vsdcResultDt: _str(json['vsdcResultDt']),
         items: ((json['items'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => SaleItem.fromJson(Map<String, dynamic>.from(e)))
@@ -597,8 +752,125 @@ class Sale {
         'totAmt': totAmt,
         'sent': sent,
         'sentDt': sentDt,
+        'rcptNo': rcptNo,
+        'totRcptNo': totRcptNo,
+        'intrlData': intrlData,
+        'rcptSign': rcptSign,
+        'vsdcRcptPbctDate': vsdcRcptPbctDate,
+        'sdcId': sdcId,
+        'mrcNo': mrcNo,
+        'vsdcResultCd': vsdcResultCd,
+        'vsdcResultMsg': vsdcResultMsg,
+        'vsdcResultDt': vsdcResultDt,
         'items': items.map((e) => e.toJson()).toList(),
       };
+}
+
+enum VsdcQueueStatus { pending, inFlight, synced, failed }
+
+extension VsdcQueueStatusInfo on VsdcQueueStatus {
+  String get code => switch (this) {
+        VsdcQueueStatus.pending => 'PENDING',
+        VsdcQueueStatus.inFlight => 'IN_FLIGHT',
+        VsdcQueueStatus.synced => 'SYNCED',
+        VsdcQueueStatus.failed => 'FAILED',
+      };
+
+  String get label => switch (this) {
+        VsdcQueueStatus.pending => 'Pending VSDC Sync',
+        VsdcQueueStatus.inFlight => 'Sending…',
+        VsdcQueueStatus.synced => 'Synced',
+        VsdcQueueStatus.failed => 'Failed',
+      };
+
+  static VsdcQueueStatus parse(Object? raw) {
+    final value = raw?.toString().trim().toLowerCase() ?? '';
+    if (value == 'in_flight' ||
+        value == 'inflight' ||
+        value == 'in-flight' ||
+        value == 'sending') {
+      return VsdcQueueStatus.inFlight;
+    }
+    if (value == 'synced' || value == 'sent' || value == 'success') {
+      return VsdcQueueStatus.synced;
+    }
+    if (value == 'failed' || value == 'fail' || value == 'rejected') {
+      return VsdcQueueStatus.failed;
+    }
+    return VsdcQueueStatus.pending;
+  }
+}
+
+class VsdcQueueEntry {
+  VsdcQueueEntry({
+    required this.id,
+    required this.invcNo,
+    this.endpoint = '/trnsSales/saveSales',
+    required this.payloadJson,
+    this.status = VsdcQueueStatus.pending,
+    this.retryCount = 0,
+    this.lastError = '',
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  int id;
+  int invcNo;
+  String endpoint;
+  String payloadJson;
+  VsdcQueueStatus status;
+  int retryCount;
+  String lastError;
+  String createdAt;
+  String updatedAt;
+
+  factory VsdcQueueEntry.fromJson(Map<String, dynamic> json) => VsdcQueueEntry(
+        id: _asInt(json['id']),
+        invcNo: _asInt(json['invcNo'] ?? json['invc_no']),
+        endpoint: _str(json['endpoint'], '/trnsSales/saveSales'),
+        payloadJson: _str(json['payloadJson'] ?? json['payload_json']),
+        status: VsdcQueueStatusInfo.parse(json['status']),
+        retryCount: _asInt(json['retryCount'] ?? json['retry_count']),
+        lastError: _str(json['lastError'] ?? json['last_error']),
+        createdAt: _str(json['createdAt'] ?? json['created_at']),
+        updatedAt: _str(json['updatedAt'] ?? json['updated_at']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'invcNo': invcNo,
+        'endpoint': endpoint,
+        'payloadJson': payloadJson,
+        'status': status.code,
+        'retryCount': retryCount,
+        'lastError': lastError,
+        'createdAt': createdAt,
+        'updatedAt': updatedAt,
+      };
+
+  VsdcQueueEntry copyWith({
+    int? id,
+    int? invcNo,
+    String? endpoint,
+    String? payloadJson,
+    VsdcQueueStatus? status,
+    int? retryCount,
+    String? lastError,
+    String? createdAt,
+    String? updatedAt,
+  }) {
+    return VsdcQueueEntry(
+      id: id ?? this.id,
+      invcNo: invcNo ?? this.invcNo,
+      endpoint: endpoint ?? this.endpoint,
+      payloadJson: payloadJson ?? this.payloadJson,
+      status: status ?? this.status,
+      retryCount: retryCount ?? this.retryCount,
+      lastError: lastError ?? this.lastError,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
 }
 
 DateTime? parseStampSafe(String? raw) {

@@ -24,11 +24,24 @@ dependencies:
   image_picker: ^1.2.4
   mobile_scanner: ^8.0.0-beta.1
   flutter_ocr_native: ^0.3.8
+  pdf: ^3.14.0
+  printing: ^6.0.0
+  share_plus: ^13.3.1
+  qr_flutter: ^4.1.0
+  url_launcher: ^6.3.3
+  open_filex: ^5.0.0
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 
+dependency_overrides:
+  flutter_ocr_native:
+    path: third_party/flutter_ocr_native
+
 flutter:
   uses-material-design: true
+  assets:
+    - assets/branding/

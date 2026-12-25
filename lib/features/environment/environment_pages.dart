@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
+import '../../services/image_optimizer.dart';
 import '../../shared/widgets/ui.dart';
 
 const _roles = ['Administrator', 'Manager', 'Cashier'];
@@ -182,7 +187,7 @@ class _UserDialogState extends State<_UserDialog> {
     final user = widget.user;
     _userId = TextEditingController(text: user?.userId ?? '');
     _userNm = TextEditingController(text: user?.userNm ?? '');
-    _pwd = TextEditingController(text: user?.pwd ?? '');
+    _pwd = TextEditingController();
     _role = _roles.contains(user?.role) ? user!.role : 'Cashier';
     _useYn = user?.useYn ?? true;
   }
@@ -203,10 +208,14 @@ class _UserDialogState extends State<_UserDialog> {
       setState(() => _error = 'You cannot disable the signed-in user.');
       return;
     }
+    final enteredPwd = _pwd.text;
+    final pwd = widget.user != null && enteredPwd.isEmpty
+        ? widget.user!.pwd
+        : enteredPwd;
     final user = AppUser(
       userId: _userId.text.trim(),
       userNm: _userNm.text.trim(),
-      pwd: _pwd.text,
+      pwd: pwd,
       role: _role,
       useYn: _useYn,
     );
@@ -285,11 +294,13 @@ class _UserDialogState extends State<_UserDialog> {
                             ),
                           ),
                           LabeledField(
-                            label: 'Password',
-                            isRequired: true,
+                            label: widget.user == null ? 'Password' : 'New Password',
+                            isRequired: widget.user == null,
                             child: AppInput(
                               controller: _pwd,
-                              hint: 'Minimum 4 characters',
+                              hint: widget.user == null
+                                  ? 'Minimum 4 characters'
+                                  : 'Leave blank to keep current password',
                               prefixIcon: Icons.lock_outline_rounded,
                               obscureText: _obscure,
                               suffix: IconButton(
@@ -566,6 +577,15 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _bhfNm;
   late final TextEditingController _serial;
   late final TextEditingController _url;
+  late final TextEditingController _cmcKey;
+  late final TextEditingController _contactAdrs;
+  late final TextEditingController _contactTel;
+  late final TextEditingController _contactEmail;
+  late final TextEditingController _website;
+  String _logoBase64 = '';
+  bool _demoMode = true;
+  bool _logoBusy = false;
+  String? _logoError;
   bool _initialised = false;
   String? _error;
 
@@ -578,6 +598,11 @@ class _SettingsPageState extends State<SettingsPage> {
     _bhfNm = TextEditingController();
     _serial = TextEditingController();
     _url = TextEditingController();
+    _cmcKey = TextEditingController();
+    _contactAdrs = TextEditingController();
+    _contactTel = TextEditingController();
+    _contactEmail = TextEditingController();
+    _website = TextEditingController();
   }
 
   @override
@@ -592,6 +617,13 @@ class _SettingsPageState extends State<SettingsPage> {
     _bhfNm.text = settings.bhfNm;
     _serial.text = settings.deviceSerial;
     _url.text = settings.serverUrl;
+    _cmcKey.text = settings.cmcKey;
+    _demoMode = settings.demoMode;
+    _contactAdrs.text = settings.contactAdrs;
+    _contactTel.text = settings.contactTel;
+    _contactEmail.text = settings.contactEmail;
+    _website.text = settings.website;
+    _logoBase64 = settings.logoBase64;
   }
 
   @override
@@ -602,7 +634,115 @@ class _SettingsPageState extends State<SettingsPage> {
     _bhfNm.dispose();
     _serial.dispose();
     _url.dispose();
+    _cmcKey.dispose();
+    _contactAdrs.dispose();
+    _contactTel.dispose();
+    _contactEmail.dispose();
+    _website.dispose();
     super.dispose();
+  }
+
+  Uint8List? get _logoBytes {
+    final raw = _logoBase64.trim();
+    if (raw.isEmpty) return null;
+    try {
+      return base64Decode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _pickLogo() async {
+    if (_logoBusy) return;
+    setState(() {
+      _logoBusy = true;
+      _logoError = null;
+    });
+    List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        dialogTitle: 'Choose company logo',
+        type: FileType.custom,
+        allowedExtensions: ImageOptimizer.supportedExtensions,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _logoBusy = false;
+        _logoError =
+            'The image picker could not be opened. Choose a JPG, PNG or WebP logo.';
+      });
+      return;
+    }
+    if (!mounted) return;
+    if (files.isEmpty) {
+      setState(() => _logoBusy = false);
+      return;
+    }
+    final file = files.first;
+    try {
+      final bytes = await file.readAsBytes();
+      final validation = ImageOptimizer.validate(file.name, bytes);
+      if (validation != null) {
+        if (!mounted) return;
+        setState(() {
+          _logoBusy = false;
+          _logoError = validation;
+        });
+        return;
+      }
+      final optimized = await ImageOptimizer.process(
+        bytes,
+        fileName: file.name,
+      );
+      final stored = optimized.imageBytes.length <= 900 * 1024
+          ? optimized.imageBytes
+          : optimized.thumbnailBytes;
+      if (!mounted) return;
+      setState(() {
+        _logoBase64 = base64Encode(stored);
+        _logoBusy = false;
+        _logoError = null;
+      });
+      showAppSnack(context, 'Logo ready. Save settings to keep it.');
+    } on ImageOptimizerException catch (error) {
+      if (!mounted) return;
+      final message = error.message;
+      setState(() {
+        _logoBusy = false;
+        _logoError = message.contains('5 MB')
+            ? 'The logo must be 5 MB or smaller.'
+            : message.contains('JPG')
+                ? 'Choose a JPG, PNG or WebP logo.'
+                : message.contains('empty')
+                    ? 'The selected logo is empty.'
+                    : 'The selected logo could not be read. Choose a JPG, PNG or WebP image.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _logoBusy = false;
+        _logoError =
+            'The selected logo could not be read. Choose a JPG, PNG or WebP image.';
+      });
+    }
+  }
+
+  Future<void> _removeLogo() async {
+    if (_logoBase64.trim().isEmpty || _logoBusy) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Remove company logo?',
+      message:
+          'After you save settings, invoices and PDFs will show the company initials instead of a logo.',
+      confirmLabel: 'Remove Logo',
+      destructive: true,
+    );
+    if (!mounted || !ok) return;
+    setState(() {
+      _logoBase64 = '';
+      _logoError = null;
+    });
   }
 
   void _save() {
@@ -617,6 +757,17 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() => _error = 'VSDC server URL must start with http:// or https://.');
       return;
     }
+    final contactEmail = _contactEmail.text.trim();
+    if (contactEmail.isNotEmpty &&
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(contactEmail)) {
+      setState(() => _error = 'Enter a valid contact email address or leave it empty.');
+      return;
+    }
+    final cmcKey = _cmcKey.text.trim();
+    if (!_demoMode && cmcKey.isEmpty) {
+      setState(() => _error = 'CMC key is required for live VSDC submission.');
+      return;
+    }
     store.updateSettings(
       store.settings.copyWith(
         tin: tin,
@@ -625,6 +776,13 @@ class _SettingsPageState extends State<SettingsPage> {
         bhfNm: _bhfNm.text.trim(),
         deviceSerial: _serial.text.trim(),
         serverUrl: url,
+        cmcKey: cmcKey,
+        demoMode: _demoMode,
+        contactAdrs: _contactAdrs.text.trim(),
+        contactTel: _contactTel.text.trim(),
+        contactEmail: contactEmail,
+        website: _website.text.trim(),
+        logoBase64: _logoBase64.trim(),
       ),
     );
     setState(() => _error = null);
@@ -688,6 +846,160 @@ class _SettingsPageState extends State<SettingsPage> {
                     padding: EdgeInsets.symmetric(vertical: 18),
                     child: Divider(height: 1),
                   ),
+                  const _SectionLabel('Invoice Branding & Contact'),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceTint,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: _logoBytes != null
+                            ? Image.memory(
+                                _logoBytes!,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                              )
+                            : const Icon(
+                                Icons.business_rounded,
+                                size: 32,
+                                color: AppColors.muted,
+                              ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Company logo',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            const Text(
+                              'Printed on invoices, PDFs and receipts. PNG, JPG or WebP up to 5 MB; processed only on this device.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                                height: 1.35,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    textStyle: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  onPressed: _logoBusy ? null : _pickLogo,
+                                  icon: _logoBusy
+                                      ? const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.upload_file_rounded,
+                                          size: 17,
+                                        ),
+                                  label: Text(
+                                    _logoBytes == null
+                                        ? 'Choose logo'
+                                        : 'Change logo',
+                                  ),
+                                ),
+                                if (_logoBytes != null)
+                                  TextButton.icon(
+                                    onPressed: _logoBusy ? null : _removeLogo,
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 17,
+                                    ),
+                                    label: const Text('Remove'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_logoError != null) ...[
+                    const SizedBox(height: 10),
+                    InlineMessage(message: _logoError!),
+                  ],
+                  const SizedBox(height: 16),
+                  FormRow(
+                    children: [
+                      LabeledField(
+                        label: 'Contact Address',
+                        child: AppInput(
+                          controller: _contactAdrs,
+                          hint: 'e.g. KG 11 Ave, Kigali',
+                          prefixIcon: Icons.location_on_outlined,
+                        ),
+                      ),
+                      LabeledField(
+                        label: 'Contact Phone',
+                        child: AppInput(
+                          controller: _contactTel,
+                          hint: '+250 788 000 000',
+                          prefixIcon: Icons.phone_outlined,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  FormRow(
+                    children: [
+                      LabeledField(
+                        label: 'Contact Email',
+                        child: AppInput(
+                          controller: _contactEmail,
+                          hint: 'billing@company.rw',
+                          prefixIcon: Icons.email_outlined,
+                          keyboardType: TextInputType.emailAddress,
+                        ),
+                      ),
+                      LabeledField(
+                        label: 'Website',
+                        child: AppInput(
+                          controller: _website,
+                          hint: 'www.company.rw',
+                          prefixIcon: Icons.language_rounded,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Divider(height: 1),
+                  ),
                   const _SectionLabel('Device & VSDC Connection'),
                   const SizedBox(height: 12),
                   FormRow(
@@ -708,6 +1020,70 @@ class _SettingsPageState extends State<SettingsPage> {
                           controller: _url,
                           hint: 'https://sdcsandbox.rra.gov.rw',
                           prefixIcon: Icons.cloud_outlined,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  FormRow(
+                    flex: const [1, 2],
+                    children: [
+                      LabeledField(
+                        label: 'CMC Key',
+                        isRequired: !_demoMode,
+                        child: AppInput(
+                          controller: _cmcKey,
+                          hint: 'CMC key from RRA VSDC',
+                          prefixIcon: Icons.key_outlined,
+                        ),
+                      ),
+                      LabeledField(
+                        label: 'Submission Mode',
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceTint,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Demo / Offline Simulation',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.text,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Simulate submissions locally until live VSDC credentials are ready.',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.muted,
+                                        height: 1.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch(
+                                key: const Key('settings-demo-mode'),
+                                value: _demoMode,
+                                onChanged: (value) =>
+                                    setState(() => _demoMode = value),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],

@@ -8,6 +8,7 @@ import 'package:iebm/core/theme/app_theme.dart';
 import 'package:iebm/data/app_store.dart';
 import 'package:iebm/data/store_scope.dart';
 import 'package:iebm/features/customers/customer_picker.dart';
+import 'package:iebm/features/dashboard/dashboard_page.dart';
 import 'package:iebm/features/items/item_dialog.dart';
 import 'package:iebm/features/items/items_page.dart';
 import 'package:iebm/features/locations/locations_page.dart';
@@ -535,6 +536,144 @@ void main() {
     expect(find.text('Clear Cart'), findsOneWidget);
     expect(find.text('Customer'), findsOneWidget);
     expect(find.text('Select customer'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('dashboard renders overview metrics and hero actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await tester.runAsync(AppStore.bootstrap);
+    expect(store, isNotNull);
+    expect(store!.login('admin', '1234'), isNull);
+    var openSales = 0;
+    var openPos = 0;
+
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: DashboardPage(
+              onOpenSales: () => openSales++,
+              onOpenPos: () => openPos++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('LIVE OVERVIEW'), findsOneWidget);
+    expect(find.text('Total Sales'), findsOneWidget);
+    expect(find.text('VAT Collected'), findsOneWidget);
+    expect(find.text('Pending VSDC'), findsOneWidget);
+    expect(find.text('Stock Value'), findsOneWidget);
+    expect(find.text('Sales overview'), findsOneWidget);
+    expect(find.text('Payment mix'), findsOneWidget);
+    expect(find.text('Submission status'), findsOneWidget);
+    expect(find.text('Recent transactions'), findsOneWidget);
+    expect(find.text('Top products'), findsOneWidget);
+    expect(find.text('Stock watch'), findsOneWidget);
+    expect(find.text('Cash'), findsOneWidget);
+    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('#2'), findsOneWidget);
+    expect(find.text('Kigali Retail Ltd'), findsOneWidget);
+    expect(find.text('Walk-in Customer'), findsOneWidget);
+
+    await tester.tap(find.text('Open Sales'));
+    await tester.pump();
+    expect(openSales, 1);
+    expect(openPos, 0);
+
+    await tester.tap(find.text('Open POS'));
+    await tester.pump();
+    expect(openPos, 1);
+
+    await tester.tap(find.text('Today'));
+    await tester.pump();
+    expect(find.text('Recent transactions'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('dashboard reflows and scrolls on a compact screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await tester.runAsync(AppStore.bootstrap);
+    expect(store, isNotNull);
+    expect(store!.login('admin', '1234'), isNull);
+
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: DashboardPage(onOpenSales: () {}, onOpenPos: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('LIVE OVERVIEW'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('7 days'), findsOneWidget);
+    expect(find.text('30 days'), findsOneWidget);
+    expect(find.text('All time'), findsOneWidget);
+    expect(find.text('Total Sales'), findsOneWidget);
+    expect(find.text('Open POS'), findsOneWidget);
+    expect(find.text('Open Sales'), findsOneWidget);
+
+    await tester.tap(find.text('7 days'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Stock watch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stock watch'), findsOneWidget);
+    expect(find.text('Recent transactions'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('shell navigates between dashboard and POS', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await tester.runAsync(AppStore.bootstrap);
+    expect(store, isNotNull);
+    expect(store!.login('admin', '1234'), isNull);
+
+    await tester.pumpWidget(IebmApp(store: store));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Point of Sale (POS)'), findsOneWidget);
+    expect(find.text('Dashboard'), findsOneWidget);
+
+    await tester.tap(find.text('Dashboard'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('LIVE OVERVIEW'), findsOneWidget);
+    expect(find.text('Open POS'), findsOneWidget);
+
+    await tester.tap(find.text('Open POS'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Point of Sale (POS)'), findsOneWidget);
+    expect(find.text('Items Cart (0 items)'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

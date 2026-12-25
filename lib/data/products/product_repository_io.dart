@@ -37,7 +37,7 @@ class SqliteProductRepository implements ProductRepository {
     final db = await factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -80,6 +80,8 @@ class SqliteProductRepository implements ProductRepository {
         expiry_date TEXT NOT NULL DEFAULT '',
         aliases TEXT NOT NULL DEFAULT '[]',
         dft_prc REAL NOT NULL DEFAULT 0,
+        min_price REAL,
+        max_price REAL,
         rrp REAL NOT NULL DEFAULT 0,
         stock REAL NOT NULL DEFAULT 0,
         use_yn INTEGER NOT NULL DEFAULT 1,
@@ -185,6 +187,8 @@ class SqliteProductRepository implements ProductRepository {
       'batch_no': "TEXT NOT NULL DEFAULT ''",
       'expiry_date': "TEXT NOT NULL DEFAULT ''",
       'aliases': "TEXT NOT NULL DEFAULT '[]'",
+      'min_price': 'REAL',
+      'max_price': 'REAL',
     };
     for (final entry in additions.entries) {
       if (!existing.contains(entry.key)) {
@@ -235,6 +239,9 @@ class SqliteProductRepository implements ProductRepository {
     _db = null;
     if (db != null) await db.close();
   }
+
+  @override
+  Future<void> flush() => _tail;
 
   @override
   Future<List<Item>> loadAll() async {
@@ -695,6 +702,8 @@ class SqliteProductRepository implements ProductRepository {
         'expiry_date': item.expiryDate,
         'aliases': jsonEncode(item.aliases),
         'dft_prc': item.dftPrc,
+        'min_price': item.minPrice,
+        'max_price': item.maxPrice,
         'rrp': item.rrp,
         'stock': item.stock,
         'use_yn': item.useYn ? 1 : 0,
@@ -716,6 +725,8 @@ class SqliteProductRepository implements ProductRepository {
         'expiryDate': row['expiry_date'],
         'aliases': row['aliases'],
         'dftPrc': row['dft_prc'],
+        'minPrice': row['min_price'],
+        'maxPrice': row['max_price'],
         'rrp': row['rrp'],
         'stock': row['stock'],
         'useYn': row['use_yn'] == 1,

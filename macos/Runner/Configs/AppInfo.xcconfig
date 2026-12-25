@@ -8,7 +8,7 @@
 PRODUCT_NAME = iebm
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = rw.rra.iebm
+PRODUCT_BUNDLE_IDENTIFIER = rw.heritier.iebm
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 rw.rra. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 rw.heritier. All rights reserved.

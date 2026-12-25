@@ -321,6 +321,81 @@ void main() {
     );
   });
 
+  test('customer updates reject duplicate TINs while preserving the same record', () async {
+    final store = await signedInStore();
+
+    expect(
+      store.updateCustomer(
+        '3',
+        Customer(custNo: '3', custTin: '103456789', custNm: 'Duplicate TIN'),
+      ),
+      isNotNull,
+    );
+    final unchanged = store.customers.firstWhere((c) => c.custNo == '3');
+    expect(unchanged.custNm, 'Nyabugogo Traders');
+    expect(unchanged.custTin, '104567890');
+
+    expect(
+      store.updateCustomer(
+        '3',
+        Customer(custNo: '3', custTin: '104567890', custNm: 'Renamed Trader'),
+      ),
+      isNull,
+    );
+    expect(
+      store.customers.firstWhere((c) => c.custNo == '3').custNm,
+      'Renamed Trader',
+    );
+  });
+
+  test('user updates enforce case-insensitive IDs and signed-in protections', () async {
+    final store = await signedInStore();
+
+    expect(
+      store.addUser(
+        AppUser(userId: 'auditor', userNm: 'Auditor', pwd: 'abcd', role: 'Manager'),
+      ),
+      isNull,
+    );
+    expect(
+      store.addUser(
+        AppUser(userId: 'short', userNm: 'Short', pwd: '123', role: 'Cashier'),
+      ),
+      isNotNull,
+    );
+    expect(
+      store.updateUser(
+        'auditor',
+        AppUser(userId: 'ADMIN', userNm: 'Conflicting', pwd: 'abcd', role: 'Manager'),
+      ),
+      isNotNull,
+    );
+    expect(
+      store.updateUser(
+        'admin',
+        AppUser(
+          userId: 'admin',
+          userNm: 'Administrator',
+          pwd: '1234',
+          role: 'Administrator',
+          useYn: false,
+        ),
+      ),
+      isNotNull,
+    );
+    expect(
+      store.updateUser(
+        'admin',
+        AppUser(userId: 'owner', userNm: 'Owner', pwd: '1234', role: 'Administrator'),
+      ),
+      isNull,
+    );
+    expect(store.currentUser?.userId, 'owner');
+    store.logout();
+    expect(store.login('admin', '1234'), isNotNull);
+    expect(store.login('OWNER', '1234'), isNull);
+  });
+
   test('settings and sales persist across restarts', () async {
     final store = await signedInStore();
     store.updateSettings(
