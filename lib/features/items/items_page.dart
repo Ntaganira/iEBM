@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/app_store.dart';
@@ -54,6 +55,12 @@ class ItemsPageState extends State<ItemsPage> {
   }
 
   Future<void> _openItemDialog(Item? item, {String? title}) async {
+    final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.itemsManage) &&
+        title != 'Item Details') {
+      showAppSnack(context, 'You do not have permission to manage items.');
+      return;
+    }
     final saved = await showDialog<Item>(
       context: context,
       builder: (_) => ItemDialog(item: item, dialogTitle: title),
@@ -69,6 +76,10 @@ class ItemsPageState extends State<ItemsPage> {
 
   Future<void> _deleteItem(Item item) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.itemsManage)) {
+      showAppSnack(context, 'You do not have permission to manage items.');
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Delete item?',
@@ -428,6 +439,8 @@ class ItemsPageState extends State<ItemsPage> {
                   )
                 : AppTable(
                     minWidth: 1460,
+                    paginationResetKey:
+                        '${_searchController.text.trim().toLowerCase()}|${_locationFilterId ?? ''}|${_colorFilterHex ?? ''}|${_categoryFilterId ?? ''}',
                     columns: const [
                       AppTableColumn('Code', flex: 1.2),
                       AppTableColumn('Item', flex: 2.4),
@@ -486,23 +499,25 @@ class ItemsPageState extends State<ItemsPage> {
                               tone: item.useYn ? PillTone.success : PillTone.neutral,
                               dense: true,
                             ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _rowAction(
-                                  tooltip: 'Edit item',
-                                  icon: Icons.edit_outlined,
-                                  color: AppColors.info,
-                                  onPressed: () => _openItemDialog(item),
-                                ),
-                                _rowAction(
-                                  tooltip: 'Delete item',
-                                  icon: Icons.delete_outline_rounded,
-                                  color: AppColors.danger,
-                                  onPressed: () => _deleteItem(item),
-                                ),
-                              ],
-                            ),
+                            if (store.hasPermission(
+                                AppPermission.itemsManage))
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _rowAction(
+                                    tooltip: 'Edit item',
+                                    icon: Icons.edit_outlined,
+                                    color: AppColors.info,
+                                    onPressed: () => _openItemDialog(item),
+                                  ),
+                                  _rowAction(
+                                    tooltip: 'Delete item',
+                                    icon: Icons.delete_outline_rounded,
+                                    color: AppColors.danger,
+                                    onPressed: () => _deleteItem(item),
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                     ],

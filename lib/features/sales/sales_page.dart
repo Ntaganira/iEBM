@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_theme.dart';
+import '../../core/rbac/app_permissions.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/tax_engine.dart';
 import '../../data/app_store.dart';
@@ -21,7 +21,7 @@ String _saleMoney(Sale sale, num value, {bool withCurrency = false}) =>
     );
 
 /// Sales management (mockup page 3): summary KPI cards, filter card, the
-/// invoice ledger, a detail list and the EBM operations (credit notes,
+/// invoice ledger, invoice detail modal and the EBM operations (credit notes,
 /// modify, delete, submit to RRA and Z report).
 class SalesPage extends StatefulWidget {
   const SalesPage({super.key, required this.onBack});
@@ -37,7 +37,6 @@ class SalesPageState extends State<SalesPage> {
   DateTime? _from;
   DateTime? _to;
   final TextEditingController _searchController = TextEditingController();
-  int? _selectedInvcNo;
 
   @override
   void dispose() {
@@ -61,12 +60,16 @@ class SalesPageState extends State<SalesPage> {
   }
 
   Future<void> _newSale() async {
+    final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.posUse)) {
+      showAppSnack(context, 'You do not have permission to create sales.');
+      return;
+    }
     final sale = await showDialog<Sale>(
       context: context,
       builder: (_) => const NewSaleDialog(),
     );
     if (!mounted || sale == null) return;
-    setState(() => _selectedInvcNo = sale.invcNo);
     await openInvoicePreview(context, sale);
     if (!mounted) return;
     showAppSnack(
@@ -77,6 +80,10 @@ class SalesPageState extends State<SalesPage> {
 
   Future<void> _issueFullCredit(Sale sale) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesManage)) {
+      showAppSnack(context, 'You do not have permission to manage sales.');
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Issue value credit note?',
@@ -91,7 +98,6 @@ class SalesPageState extends State<SalesPage> {
       showAppSnack(context, 'A credit note cannot be issued for this invoice.');
       return;
     }
-    setState(() => _selectedInvcNo = credit.invcNo);
     showAppSnack(
       context,
       'Credit note #${credit.invcNo} issued for invoice #${sale.invcNo}.',
@@ -100,6 +106,10 @@ class SalesPageState extends State<SalesPage> {
 
   Future<void> _issuePartialCredit(Sale sale) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesManage)) {
+      showAppSnack(context, 'You do not have permission to manage sales.');
+      return;
+    }
     final quantities = await showDialog<Map<String, double>>(
       context: context,
       builder: (_) => PartialCreditNoteDialog(sale: sale),
@@ -111,7 +121,6 @@ class SalesPageState extends State<SalesPage> {
       showAppSnack(context, 'Enter at least one quantity to credit.');
       return;
     }
-    setState(() => _selectedInvcNo = credit.invcNo);
     showAppSnack(
       context,
       'Partial credit note #${credit.invcNo} issued for invoice #${sale.invcNo}.',
@@ -119,6 +128,11 @@ class SalesPageState extends State<SalesPage> {
   }
 
   Future<void> _modifySale(Sale sale) async {
+    final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesManage)) {
+      showAppSnack(context, 'You do not have permission to manage sales.');
+      return;
+    }
     final updated = await showDialog<bool>(
       context: context,
       builder: (_) => ModifySaleDialog(sale: sale),
@@ -131,6 +145,10 @@ class SalesPageState extends State<SalesPage> {
 
   Future<void> _deleteSale(Sale sale) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesManage)) {
+      showAppSnack(context, 'You do not have permission to manage sales.');
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Delete invoice #${sale.invcNo}?',
@@ -146,14 +164,15 @@ class SalesPageState extends State<SalesPage> {
       showAppSnack(context, error);
       return;
     }
-    if (_selectedInvcNo == sale.invcNo) {
-      setState(() => _selectedInvcNo = null);
-    }
     showAppSnack(context, 'Invoice #${sale.invcNo} deleted.');
   }
 
   Future<void> _submitSale(Sale sale) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesSubmit)) {
+      showAppSnack(context, 'You do not have permission to submit sales.');
+      return;
+    }
     final summary = await store.syncPendingVsdc(invcNo: sale.invcNo);
     if (!mounted) return;
     if (summary.attempted == 0) {
@@ -181,6 +200,10 @@ class SalesPageState extends State<SalesPage> {
 
   Future<void> _sendAll() async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesSubmit)) {
+      showAppSnack(context, 'You do not have permission to submit sales.');
+      return;
+    }
     final summary = await store.syncPendingVsdc();
     if (!mounted) return;
     if (summary.attempted == 0) {
@@ -216,6 +239,10 @@ class SalesPageState extends State<SalesPage> {
 
   Future<void> _showZReport() async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesExport)) {
+      showAppSnack(context, 'You do not have permission to export sales reports.');
+      return;
+    }
     final filtered = _filtered(store);
     final submitted = await showDialog<bool>(
       context: context,
@@ -231,6 +258,10 @@ class SalesPageState extends State<SalesPage> {
   Future<void> exportVatReport() async {
     if (!mounted) return;
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesExport)) {
+      showAppSnack(context, 'You do not have permission to export sales reports.');
+      return;
+    }
     final filtered = _filtered(store);
     final csv = toCsv(
       [
@@ -274,6 +305,10 @@ class SalesPageState extends State<SalesPage> {
   Future<void> exportSalesReport() async {
     if (!mounted) return;
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.salesExport)) {
+      showAppSnack(context, 'You do not have permission to export sales reports.');
+      return;
+    }
     final filtered = _filtered(store);
     final csv = toCsv(
       [
@@ -319,7 +354,60 @@ class SalesPageState extends State<SalesPage> {
     );
   }
 
-  Widget _buildTable({required Sale? selected, required List<Sale> filtered}) {
+  Future<void> _openInvoiceDetails(Sale sale) async {
+    final store = StoreScope.of(context);
+    final canManage = store.hasPermission(AppPermission.salesManage);
+    final canSubmit = store.hasPermission(AppPermission.salesSubmit);
+    final canCreate = store.hasPermission(AppPermission.posUse);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => SaleDetailDialog(
+        sale: sale,
+        onNewSale: canCreate
+            ? () async {
+                Navigator.of(dialogContext).pop();
+                await _newSale();
+              }
+            : null,
+        onFullCredit: canManage
+            ? () async {
+                Navigator.of(dialogContext).pop();
+                await _issueFullCredit(sale);
+              }
+            : null,
+        onPartialCredit: canManage
+            ? () async {
+                Navigator.of(dialogContext).pop();
+                await _issuePartialCredit(sale);
+              }
+            : null,
+        onDebitNote: () => showAppSnack(
+          context,
+          'Debit notes are not supported in the EBM 2.1 client. Issue a credit note or a new sale instead.',
+        ),
+        onModify: canManage
+            ? () async {
+                Navigator.of(dialogContext).pop();
+                await _modifySale(sale);
+              }
+            : null,
+        onDelete: canManage
+            ? () async {
+                Navigator.of(dialogContext).pop();
+                await _deleteSale(sale);
+              }
+            : null,
+        onSubmit: canSubmit
+            ? () async {
+                Navigator.of(dialogContext).pop();
+                await _submitSale(sale);
+              }
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildTable({required List<Sale> filtered}) {
     if (filtered.isEmpty) {
       return const EmptyState(
         icon: Icons.receipt_long_outlined,
@@ -329,6 +417,8 @@ class SalesPageState extends State<SalesPage> {
     }
     return AppTable(
       minWidth: 1260,
+      paginationResetKey:
+          '$_status|${_from?.millisecondsSinceEpoch ?? ''}|${_to?.millisecondsSinceEpoch ?? ''}|${_searchController.text.trim().toLowerCase()}',
       columns: const [
         AppTableColumn('Status', flex: 1.35),
         AppTableColumn('Ref Nbr', flex: 0.75),
@@ -346,8 +436,7 @@ class SalesPageState extends State<SalesPage> {
       rows: [
         for (final sale in filtered)
           AppTableRow(
-            selected: selected?.invcNo == sale.invcNo,
-            onTap: () => setState(() => _selectedInvcNo = sale.invcNo),
+            onTap: () => _openInvoiceDetails(sale),
             cells: [
               SaleStatusBadge(sale: sale),
               appCell('${sale.isCreditNote ? sale.orgInvcNo : sale.invcNo}'),
@@ -371,320 +460,8 @@ class SalesPageState extends State<SalesPage> {
     );
   }
 
-  Widget _buildItemsTable(List<SaleItem> items, Sale sale) {
-    if (items.isEmpty) {
-      return Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: const EmptyState(
-          icon: Icons.inventory_2_outlined,
-          title: 'No line items',
-          message: 'This receipt has no items attached.',
-        ),
-      );
-    }
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: AppTable(
-        minWidth: 780,
-        headingHeight: 42,
-        rowHeight: 48,
-        horizontalPadding: 14,
-        columns: const [
-          AppTableColumn('Seq', flex: 0.5),
-          AppTableColumn('Item Code', flex: 0.95),
-          AppTableColumn('Item Name', flex: 2.2),
-          AppTableColumn('Quantity', flex: 0.85, numeric: true),
-          AppTableColumn('Unit Price', flex: 1.0, numeric: true),
-          AppTableColumn('Amount', flex: 1.05, numeric: true),
-          AppTableColumn('Sales Amount', flex: 1.15, numeric: true),
-          AppTableColumn('Tax Amount', flex: 1.05, numeric: true),
-        ],
-        rows: [
-          for (final item in items)
-            AppTableRow(
-              cells: [
-                appCell('${item.itemSeq}'),
-                appCell(item.itemCd),
-                appCell(item.itemNm, bold: true),
-                appCell(formatQty(item.qty)),
-                appCell(_saleMoney(sale, item.prc)),
-                appCell(_saleMoney(sale, item.taxblAmt - item.taxAmt)),
-                appCell(_saleMoney(sale, item.totAmt), bold: true),
-                appCell(_saleMoney(sale, item.taxAmt)),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoGrid(Sale sale) {
-    final fields = <({String label, String value})>[
-      (label: 'Status', value: sale.statusLabel),
-      (label: 'Invoice ID', value: '${sale.invcNo}'),
-      (label: 'Customer', value: sale.custNm),
-      (
-        label: 'Tax Amount',
-        value: _saleMoney(sale, sale.totTaxAmt, withCurrency: true),
-      ),
-      (
-        label: 'Total Amount',
-        value: _saleMoney(
-          sale,
-          sale.totTaxblAmt - sale.totTaxAmt,
-          withCurrency: true,
-        ),
-      ),
-      (
-        label: 'Total Amount (incl. tax)',
-        value: _saleMoney(sale, sale.totAmt, withCurrency: true),
-      ),
-      if (sale.rcptNo > 0)
-        (label: 'VSDC Receipt No', value: '${sale.rcptNo}'),
-      if (sale.vsdcRcptPbctDate.isNotEmpty)
-        (
-          label: 'VSDC Receipt Date',
-          value: formatStamp(sale.vsdcRcptPbctDate, time: true),
-        ),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final columns = width >= 760 ? 3 : (width >= 480 ? 2 : 1);
-        const spacing = 16.0;
-        final itemWidth = (width - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: 14,
-          children: [
-            for (final field in fields)
-              SizedBox(
-                width: itemWidth,
-                child: InfoTile(label: field.label, value: field.value),
-              ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildDetail(Sale? sale) {
-    if (sale == null) {
-      return const AppCard(
-        padding: EdgeInsets.zero,
-        clip: true,
-        child: EmptyState(
-          icon: Icons.touch_app_outlined,
-          title: 'No invoice selected',
-          message:
-              'Select an invoice from the list to see its details and available actions.',
-        ),
-      );
-    }
-    final store = StoreScope.of(context);
-    final queueEntry = store.queueEntryForSale(sale.invcNo);
-    final inFlight = queueEntry?.status == VsdcQueueStatus.inFlight;
-    final canCredit = !sale.isCreditNote &&
-        sale.salesSttsCd != '04' &&
-        sale.salesSttsCd != '05';
-    final canModify = !sale.sent && !inFlight;
-
-    final primaryStyle = FilledButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      minimumSize: const Size(0, 44),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-    );
-    final goldStyle = FilledButton.styleFrom(
-      backgroundColor: const Color(0xFFB6924B),
-      foregroundColor: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      minimumSize: const Size(0, 44),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-    );
-    final dangerStyle = OutlinedButton.styleFrom(
-      foregroundColor: AppColors.danger,
-      backgroundColor: Colors.white,
-      side: const BorderSide(color: Color(0xFFF3C4C4)),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      minimumSize: const Size(0, 44),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-    );
-    final outlinedStyle = OutlinedButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      minimumSize: const Size(0, 44),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-    );
-
-    final actions = <Widget>[
-      FilledButton.icon(
-        style: primaryStyle,
-        onPressed: () => openInvoicePreview(context, sale),
-        icon: const Icon(Icons.receipt_long_rounded, size: 17),
-        label: const Text('Preview Invoice'),
-      ),
-      OutlinedButton.icon(
-        style: outlinedStyle,
-        onPressed: canCredit ? () => _issueFullCredit(sale) : null,
-        icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
-        label: const Text('Value Credit Note'),
-      ),
-      OutlinedButton.icon(
-        style: outlinedStyle,
-        onPressed: canCredit ? () => _issuePartialCredit(sale) : null,
-        icon: const Icon(Icons.undo_rounded, size: 17),
-        label: const Text('Partial Credit Note'),
-      ),
-      FilledButton.icon(
-        style: goldStyle,
-        onPressed: () => showAppSnack(
-          context,
-          'Debit notes are not supported in the EBM 2.1 client. Issue a credit note or a new sale instead.',
-        ),
-        icon: const Icon(Icons.note_add_outlined, size: 17),
-        label: const Text('Debit Note'),
-      ),
-      OutlinedButton.icon(
-        style: outlinedStyle,
-        onPressed: _newSale,
-        icon: const Icon(Icons.add_rounded, size: 17),
-        label: const Text('New'),
-      ),
-      OutlinedButton.icon(
-        style: outlinedStyle,
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (_) => SaleDetailDialog(sale: sale),
-        ),
-        icon: const Icon(Icons.visibility_outlined, size: 17),
-        label: const Text('Detail'),
-      ),
-      OutlinedButton.icon(
-        style: outlinedStyle,
-        onPressed: canModify ? () => _modifySale(sale) : null,
-        icon: const Icon(Icons.edit_outlined, size: 17),
-        label: const Text('Modify'),
-      ),
-      OutlinedButton.icon(
-        style: dangerStyle,
-        onPressed: canModify ? () => _deleteSale(sale) : null,
-        icon: const Icon(Icons.delete_outline_rounded, size: 17),
-        label: const Text('Delete'),
-      ),
-      if (!sale.sent)
-        OutlinedButton.icon(
-          style: outlinedStyle,
-          onPressed: inFlight ? null : () => _submitSale(sale),
-          icon: inFlight
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.cloud_upload_outlined, size: 17),
-          label: Text(
-            inFlight
-                ? 'Submitting…'
-                : queueEntry?.status == VsdcQueueStatus.failed
-                    ? 'Retry Submission'
-                    : 'Submit',
-          ),
-        ),
-    ];
-
-    return AppCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final title = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Detail list',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navy,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  if (sale.isCreditNote) ...[
-                    const SizedBox(width: 10),
-                    PillBadge(
-                      label: 'Refunds #${sale.orgInvcNo}',
-                      tone: PillTone.purple,
-                      dense: true,
-                    ),
-                  ],
-                ],
-              );
-              if (constraints.maxWidth < 680) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    title,
-                    const SizedBox(height: 12),
-                    Wrap(spacing: 8, runSpacing: 8, children: actions),
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  title,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.end,
-                      children: actions,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          if (!sale.sent &&
-              (inFlight ||
-                  (queueEntry?.lastError.trim().isNotEmpty ?? false))) ...[
-            const SizedBox(height: 14),
-            if (inFlight)
-              const InlineMessage(
-                message: 'Submitting invoice to VSDC…',
-                isError: false,
-              )
-            else
-              InlineMessage(message: 'VSDC: ${queueEntry!.lastError.trim()}'),
-          ],
-          const SizedBox(height: 18),
-          _buildInfoGrid(sale),
-          const SizedBox(height: 18),
-          _buildItemsTable(sale.items, sale),
-        ],
-      ),
-    );
-  }
-
   Widget _buildFilterCard() {
+    final store = StoreScope.of(context);
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
@@ -732,14 +509,16 @@ class SalesPageState extends State<SalesPage> {
               icon: const Icon(Icons.search_rounded, size: 18),
               label: const Text('Search'),
             ),
-            OutlinedButton(
-              onPressed: _showZReport,
-              child: const Text('Z Report'),
-            ),
-            OutlinedButton(
-              onPressed: exportSalesReport,
-              child: const Text('Sales Rpt'),
-            ),
+            if (store.hasPermission(AppPermission.salesExport)) ...[
+              OutlinedButton(
+                onPressed: _showZReport,
+                child: const Text('Z Report'),
+              ),
+              OutlinedButton(
+                onPressed: exportSalesReport,
+                child: const Text('Sales Rpt'),
+              ),
+            ],
           ];
           if (wide) {
             return Row(
@@ -782,15 +561,6 @@ class SalesPageState extends State<SalesPage> {
     final store = StoreScope.of(context);
     final compact = MediaQuery.sizeOf(context).width < 700;
     final filtered = _filtered(store);
-
-    Sale? selected;
-    for (final sale in filtered) {
-      if (sale.invcNo == _selectedInvcNo) {
-        selected = sale;
-        break;
-      }
-    }
-    selected ??= filtered.isEmpty ? null : filtered.first;
 
     final invoices = filtered
         .where((s) => !s.isCreditNote && s.salesSttsCd != '04')
@@ -838,10 +608,8 @@ class SalesPageState extends State<SalesPage> {
           AppCard(
             padding: EdgeInsets.zero,
             clip: true,
-            child: _buildTable(selected: selected, filtered: filtered),
+            child: _buildTable(filtered: filtered),
           ),
-          const SizedBox(height: 16),
-          _buildDetail(selected),
         ],
       ),
     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/tax_engine.dart';
@@ -860,11 +861,28 @@ class _PartialCreditNoteDialogState extends State<PartialCreditNoteDialog> {
 // Sale detail
 // -----------------------------------------------------------------------------
 
-/// Read-only receipt view with items, VAT breakdown and CSV copy.
+/// Full invoice modal with receipt details, line items, totals and actions.
 class SaleDetailDialog extends StatefulWidget {
-  const SaleDetailDialog({super.key, required this.sale});
+  const SaleDetailDialog({
+    super.key,
+    required this.sale,
+    this.onNewSale,
+    this.onFullCredit,
+    this.onPartialCredit,
+    this.onDebitNote,
+    this.onModify,
+    this.onDelete,
+    this.onSubmit,
+  });
 
   final Sale sale;
+  final VoidCallback? onNewSale;
+  final VoidCallback? onFullCredit;
+  final VoidCallback? onPartialCredit;
+  final VoidCallback? onDebitNote;
+  final VoidCallback? onModify;
+  final VoidCallback? onDelete;
+  final VoidCallback? onSubmit;
 
   @override
   State<SaleDetailDialog> createState() => _SaleDetailDialogState();
@@ -1009,10 +1027,79 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
     final queueEntry = store.queueEntryForSale(sale.invcNo);
     final queueError = queueEntry?.lastError.trim() ?? '';
     final isSubmitting = queueEntry?.status == VsdcQueueStatus.inFlight;
+    final canManageSales = store.hasPermission(AppPermission.salesManage);
+    final canCredit = canManageSales &&
+        !sale.isCreditNote &&
+        sale.salesSttsCd != '04' &&
+        sale.salesSttsCd != '05';
+    final canModify = canManageSales && !sale.sent && !isSubmitting;
+    final managementActions = <Widget>[
+      if (widget.onNewSale != null)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: widget.onNewSale,
+          icon: const Icon(Icons.add_rounded, size: 17),
+          label: const Text('New'),
+        ),
+      if (widget.onFullCredit != null)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: canCredit ? widget.onFullCredit : null,
+          icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+          label: const Text('Value Credit Note'),
+        ),
+      if (widget.onPartialCredit != null)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: canCredit ? widget.onPartialCredit : null,
+          icon: const Icon(Icons.undo_rounded, size: 17),
+          label: const Text('Partial Credit Note'),
+        ),
+      if (widget.onDebitNote != null)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: widget.onDebitNote,
+          icon: const Icon(Icons.note_add_outlined, size: 17),
+          label: const Text('Debit Note'),
+        ),
+      if (widget.onModify != null)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: canModify ? widget.onModify : null,
+          icon: const Icon(Icons.edit_outlined, size: 17),
+          label: const Text('Modify'),
+        ),
+      if (widget.onDelete != null)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: canModify ? widget.onDelete : null,
+          icon: const Icon(Icons.delete_outline_rounded, size: 17),
+          label: const Text('Delete'),
+        ),
+      if (widget.onSubmit != null && !sale.sent)
+        OutlinedButton.icon(
+          style: _detailOutlinedStyle,
+          onPressed: isSubmitting ? null : widget.onSubmit,
+          icon: isSubmitting
+              ? const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.cloud_upload_outlined, size: 17),
+          label: Text(
+            isSubmitting
+                ? 'Submitting...'
+                : queueEntry?.status == VsdcQueueStatus.failed
+                    ? 'Retry Submission'
+                    : 'Submit',
+          ),
+        ),
+    ];
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 840),
+        constraints: const BoxConstraints(maxWidth: 920),
         child: Padding(
           padding: const EdgeInsets.all(22),
           child: Column(
@@ -1104,6 +1191,14 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                           ),
                         ],
                       ),
+                      if (managementActions.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: managementActions,
+                        ),
+                      ],
                       if (_downloadMessage != null) ...[
                         const SizedBox(height: 10),
                         InlineMessage(
@@ -1132,11 +1227,19 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                             label: 'Receipt Type',
                             value: sale.receiptTypeDisplay,
                           ),
+                          InfoTile(label: 'Invoice ID', value: '${sale.invcNo}'),
+                          InfoTile(label: 'Status', value: sale.statusLabel),
+                          InfoTile(label: 'Customer', value: sale.custNm),
                           InfoTile(label: 'Customer TIN', value: sale.custTin),
+                          InfoTile(
+                            label: 'Customer Branch',
+                            value: sale.custBhfId,
+                          ),
                           InfoTile(
                             label: 'Payment Type',
                             value: _paymentLabel(store, sale),
                           ),
+                          InfoTile(label: 'Tax Rate', value: sale.rateLabel),
                           InfoTile(
                             label: 'Currency',
                             value:
@@ -1144,6 +1247,16 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                           ),
                           InfoTile(label: 'Sales Date', value: formatStamp(sale.salesDt)),
                           InfoTile(label: 'Registered', value: formatStamp(sale.regDt, time: true)),
+                          if (sale.cfmDt.isNotEmpty)
+                            InfoTile(
+                              label: 'Confirmed',
+                              value: formatStamp(sale.cfmDt, time: true),
+                            ),
+                          if (sale.cnclDt.isNotEmpty)
+                            InfoTile(
+                              label: 'Canceled',
+                              value: formatStamp(sale.cnclDt, time: true),
+                            ),
                           if (sale.orgInvcNo > 0)
                             InfoTile(label: 'Original Invoice', value: '#${sale.orgInvcNo}'),
                           if (sale.sent)
@@ -1160,6 +1273,22 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                             InfoTile(
                               label: 'VSDC Receipt Date',
                               value: formatStamp(sale.vsdcRcptPbctDate, time: true),
+                            ),
+                          if (sale.vsdcResultCd.isNotEmpty)
+                            InfoTile(
+                              label: 'VSDC Result Code',
+                              value: sale.vsdcResultCd,
+                            ),
+                          if (sale.vsdcResultMsg.isNotEmpty)
+                            InfoTile(
+                              label: 'VSDC Result Message',
+                              value: sale.vsdcResultMsg,
+                              width: 280,
+                            ),
+                          if (sale.vsdcResultDt.isNotEmpty)
+                            InfoTile(
+                              label: 'VSDC Result Date',
+                              value: formatStamp(sale.vsdcResultDt, time: true),
                             ),
                           if (sale.intrlData.isNotEmpty)
                             InfoTile(
@@ -1187,7 +1316,7 @@ class _SaleDetailDialogState extends State<SaleDetailDialog> {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: AppTable(
-                          minWidth: 680,
+                          minWidth: 780,
                           headingHeight: 42,
                           rowHeight: 46,
                           horizontalPadding: 14,

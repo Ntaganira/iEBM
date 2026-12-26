@@ -1,3 +1,4 @@
+import '../core/rbac/app_permissions.dart';
 import '../models/models.dart';
 
 /// Demo data shaped after the RRA EBM 2.1 reference lists and the Smart
@@ -20,18 +21,74 @@ abstract final class DemoSeed {
         lastRcptNo: 0,
       );
 
+  static List<AppRole> roles() => [
+        AppRole(
+          id: AppRole.administratorId,
+          name: 'Administrator',
+          description: 'Full access to every module, user account and system setting.',
+          permissions: allPermissionKeys,
+          isSystem: true,
+        ),
+        AppRole(
+          id: AppRole.managerId,
+          name: 'Manager',
+          description: 'Runs daily sales, inventory, purchasing and POS configuration.',
+          permissions: const [
+            'dashboard.view',
+            'pos.use',
+            'sales.view',
+            'sales.manage',
+            'sales.submit',
+            'sales.export',
+            'customers.view',
+            'customers.manage',
+            'items.view',
+            'items.manage',
+            'locations.view',
+            'locations.manage',
+            'purchases.view',
+            'purchases.sync',
+            'imports.view',
+            'stock.view',
+            'users.view',
+            'roles.view',
+            'settings.view',
+            'posConfig.view',
+            'posConfig.manage',
+            'codes.view',
+            'codes.sync',
+          ],
+          isSystem: true,
+        ),
+        AppRole(
+          id: AppRole.cashierId,
+          name: 'Cashier',
+          description: 'Processes sales at the POS and looks up customers, items and stock.',
+          permissions: const [
+            'dashboard.view',
+            'pos.use',
+            'sales.view',
+            'customers.view',
+            'items.view',
+            'locations.view',
+            'stock.view',
+          ],
+          isSystem: true,
+        ),
+      ];
+
   static List<AppUser> users() => [
         AppUser(
           userId: 'admin',
           userNm: 'Admin',
           pwd: '1234',
-          role: 'Administrator',
+          role: AppRole.administratorId,
         ),
         AppUser(
           userId: 'cashier',
           userNm: 'Cashier',
           pwd: '1234',
-          role: 'Cashier',
+          role: AppRole.cashierId,
         ),
       ];
 

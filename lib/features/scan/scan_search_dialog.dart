@@ -14,6 +14,7 @@ import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../services/label_parser.dart';
 import '../../services/ocr_service.dart';
+import '../../shared/widgets/skeleton.dart';
 import '../../shared/widgets/ui.dart';
 import '../items/item_dialog.dart';
 import '../locations/location_common.dart';
@@ -800,27 +801,44 @@ class ScanSearchDialogState extends State<ScanSearchDialog> {
   }
 
   Widget _busyView() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 46, horizontal: 16),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      physics: const NeverScrollableScrollPhysics(),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(
-            width: 36,
-            height: 36,
-            child: CircularProgressIndicator(strokeWidth: 3.2, color: AppColors.navy),
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.infoBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.manage_search_rounded,
+                  size: 19,
+                  color: AppColors.navy,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _statusMessage ?? 'Working...',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Text(
-            _statusMessage ?? 'Working...',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.text,
-            ),
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 14),
+          const SkeletonProductList(itemCount: 3),
+          const SizedBox(height: 14),
           const Text(
             'Runs entirely on this device. No data leaves your computer or phone.',
             textAlign: TextAlign.center,

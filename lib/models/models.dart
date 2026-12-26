@@ -539,6 +539,61 @@ class MasterDataCatalog {
       };
 }
 
+class AppRole {
+  static const administratorId = 'administrator';
+  static const managerId = 'manager';
+  static const cashierId = 'cashier';
+
+  final String id;
+  String name;
+  String description;
+  List<String> permissions;
+  final bool isSystem;
+
+  AppRole({
+    required this.id,
+    required this.name,
+    this.description = '',
+    List<String> permissions = const [],
+    this.isSystem = false,
+  }) : permissions = List<String>.of(permissions);
+
+  bool get isAdministrator => id.toLowerCase() == administratorId;
+
+  bool hasPermission(String permission) =>
+      isAdministrator || permissions.contains(permission);
+
+  AppRole copyWith({
+    String? name,
+    String? description,
+    List<String>? permissions,
+    bool? isSystem,
+  }) =>
+      AppRole(
+        id: id,
+        name: name ?? this.name,
+        description: description ?? this.description,
+        permissions: permissions ?? this.permissions,
+        isSystem: isSystem ?? this.isSystem,
+      );
+
+  factory AppRole.fromJson(Map<String, dynamic> json) => AppRole(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        description: _str(json['description']),
+        permissions: _asAliases(json['permissions']),
+        isSystem: _asBool(json['isSystem']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'permissions': permissions,
+        'isSystem': isSystem,
+      };
+}
+
 class AppUser {
   final String userId;
   String userNm;

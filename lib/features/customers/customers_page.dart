@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
@@ -27,6 +28,10 @@ class CustomersPageState extends State<CustomersPage> {
 
   Future<void> _openCustomerDialog(Customer? customer) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.customersManage)) {
+      showAppSnack(context, 'You do not have permission to manage customers.');
+      return;
+    }
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _CustomerDialog(
@@ -43,6 +48,10 @@ class CustomersPageState extends State<CustomersPage> {
 
   Future<void> _deleteCustomer(Customer customer) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.customersManage)) {
+      showAppSnack(context, 'You do not have permission to manage customers.');
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Delete customer?',
@@ -117,6 +126,8 @@ class CustomersPageState extends State<CustomersPage> {
                   )
                 : AppTable(
                     minWidth: 1360,
+                    paginationResetKey:
+                        _searchController.text.trim().toLowerCase(),
                     columns: const [
                       AppTableColumn('No', flex: 0.9),
                       AppTableColumn('Customer', flex: 2.2),
@@ -150,33 +161,35 @@ class CustomersPageState extends State<CustomersPage> {
                               tone: customer.useYn ? PillTone.success : PillTone.neutral,
                               dense: true,
                             ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Edit customer',
-                                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                                  padding: EdgeInsets.zero,
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 18,
-                                    color: AppColors.info,
+                            if (store.hasPermission(
+                                AppPermission.customersManage))
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Edit customer',
+                                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                      color: AppColors.info,
+                                    ),
+                                    onPressed: () => _openCustomerDialog(customer),
                                   ),
-                                  onPressed: () => _openCustomerDialog(customer),
-                                ),
-                                IconButton(
-                                  tooltip: 'Delete customer',
-                                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                                  padding: EdgeInsets.zero,
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18,
-                                    color: AppColors.danger,
+                                  IconButton(
+                                    tooltip: 'Delete customer',
+                                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                      color: AppColors.danger,
+                                    ),
+                                    onPressed: () => _deleteCustomer(customer),
                                   ),
-                                  onPressed: () => _deleteCustomer(customer),
-                                ),
-                              ],
-                            ),
+                                ],
+                              ),
                           ],
                         ),
                     ],

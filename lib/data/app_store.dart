@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/rbac/app_permissions.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/password_hasher.dart';
 import '../core/utils/tax_engine.dart';
@@ -85,6 +86,7 @@ class AppStore extends ChangeNotifier {
 
   DeviceSettings settings = DemoSeed.settings();
   List<AppUser> users = [];
+  List<AppRole> roles = [];
   List<Item> items = [];
   List<ItemClassification> itemClassifications = [];
   List<StorageLocation> storageLocations = [];
@@ -324,6 +326,11 @@ class AppStore extends ChangeNotifier {
       customers = stored.customers;
       sales = stored.sales;
       masterData = stored.masterData;
+      roles = stored.roles;
+      if (roles.isEmpty) {
+        roles = DemoSeed.roles();
+        await repo.saveRoles(roles);
+      }
       if (!masterData.seeded) {
         masterData = DemoSeed.masterData();
         await repo.saveMasterData(masterData);
@@ -351,6 +358,7 @@ class AppStore extends ChangeNotifier {
     customers = legacyCustomers ?? DemoSeed.customers();
     sales = legacySales ?? [];
     masterData = DemoSeed.masterData();
+    roles = DemoSeed.roles();
     if (!hasLegacy || legacySales == null) {
       _seedDemoSales();
     }
@@ -365,6 +373,7 @@ class AppStore extends ChangeNotifier {
         sales: sales,
         queue: vsdcQueue,
         masterData: masterData,
+        roles: roles,
       ),
     );
     await repo.flush();
@@ -481,6 +490,22 @@ class AppStore extends ChangeNotifier {
             (_) {},
             onError: (Object error, StackTrace stack) {
               debugPrint('Failed to delete user $userId: $error');
+            },
+          ),
+    );
+  }
+
+  void _persistRoles() {
+    final repo = _dataRepository;
+    if (repo == null) return;
+    final snapshot = roles
+        .map((role) => AppRole.fromJson(role.toJson()))
+        .toList();
+    unawaited(
+      repo.saveRoles(snapshot).then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              debugPrint('Failed to persist roles: $error');
             },
           ),
     );
@@ -1002,6 +1027,7 @@ class AppStore extends ChangeNotifier {
   }
 
   void updateSettings(DeviceSettings updated) {
+    if (!hasPermission(AppPermission.settingsManage)) return;
     final previous = settings;
     settings = updated;
     _persistSettings();
@@ -1184,6 +1210,7 @@ class AppStore extends ChangeNotifier {
   /// When [quantities] is null the whole invoice is credited; otherwise the map
   /// of `itemCd -> qty` selects a partial credit note.
   Sale? issueCreditNote(int originalInvcNo, {Map<String, double>? quantities}) {
+    if (!hasPermission(AppPermission.salesManage)) return null;
     final original = saleByInvc(originalInvcNo);
     if (original == null || original.isCreditNote || original.isCanceled) return null;
     final drafts = <SaleDraft>[];
@@ -1511,6 +1538,7 @@ class AppStore extends ChangeNotifier {
   }
 
   int sendToRra({int? invcNo}) {
+    if (!hasPermission(AppPermission.salesSubmit)) return 0;
     if (!settings.demoMode) {
       unawaited(syncPendingVsdc(invcNo: invcNo, includeFailed: true));
       return 0;
@@ -1524,6 +1552,7 @@ class AppStore extends ChangeNotifier {
     required String pmtTyCd,
     required String remark,
   }) {
+    if (!hasPermission(AppPermission.salesManage)) return false;
     final sale = saleByInvc(invcNo);
     if (sale == null || sale.sent) return false;
     final entry = queueEntryForSale(invcNo);
@@ -1542,6 +1571,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? deleteSale(int invcNo) {
+    if (!hasPermission(AppPermission.salesManage)) {
+      return 'You do not have permission to manage sales.';
+    }
     final sale = saleByInvc(invcNo);
     if (sale == null) return 'Invoice not found.';
     if (sale.sent) {
@@ -1624,21 +1656,79 @@ class AppStore extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Master data
+  // RBAC
   // ---------------------------------------------------------------------------
 
-  bool get canManageMasterData {
-    final role = currentUser?.role.trim().toLowerCase();
-    return role == null ||
-        role.isEmpty ||
-        role == 'administrator' ||
-        role == 'manager' ||
-        role == 'it admin';
+  AppRole? roleByIdentifier(String? value) {
+    final key = value?.trim().toLowerCase() ?? '';
+    if (key.isEmpty) return null;
+    for (final role in roles) {
+      if (role.id.toLowerCase() == key || role.name.toLowerCase() == key) {
+        return role;
+      }
+    }
+    if (key == 'it admin') return roleByIdentifier(AppRole.managerId);
+    if (key == 'admin') return roleByIdentifier(AppRole.administratorId);
+    return null;
   }
+
+  AppRole? roleForUser(AppUser user) => roleByIdentifier(user.role);
+
+  String roleNameForUser(AppUser user) =>
+      roleForUser(user)?.name ?? user.role;
+
+  AppRole? get currentRole =>
+      currentUser == null ? null : roleForUser(currentUser!);
+
+  bool hasPermission(AppPermission permission) {
+    final user = currentUser;
+    if (user == null) return true;
+    final role = roleForUser(user);
+    return role != null && role.hasPermission(permission.key);
+  }
+
+  bool get canManageMasterData =>
+      hasPermission(AppPermission.posConfigManage);
 
   String? _masterPermissionError() => canManageMasterData
       ? null
-      : 'Only administrators and managers can change POS configuration.';
+      : 'You do not have permission to change POS configuration.';
+
+  static List<String> _sanitizePermissions(Iterable<String> permissions) {
+    final selected = permissions.toSet();
+    return [
+      for (final permission in AppPermission.values)
+        if (selected.contains(permission.key)) permission.key,
+    ];
+  }
+
+  int _countActivePermission(
+    Iterable<AppUser> source,
+    AppPermission permission,
+  ) =>
+      source.where((user) {
+        if (!user.useYn) return false;
+        final role = roleForUser(user);
+        return role != null && role.hasPermission(permission.key);
+      }).length;
+
+  int _activePermissionCount(AppPermission permission) =>
+      _countActivePermission(users, permission);
+
+  int _activePermissionCountExcludingRole(
+    AppRole role,
+    AppPermission permission,
+  ) =>
+      users.where((user) {
+        if (!user.useYn) return false;
+        final assigned = roleForUser(user);
+        if (assigned == null || assigned.id == role.id) return false;
+        return assigned.hasPermission(permission.key);
+      }).length;
+
+  // ---------------------------------------------------------------------------
+  // Master data
+  // ---------------------------------------------------------------------------
 
   static String _nameKey(String value) => value.trim().toLowerCase();
 
@@ -2464,6 +2554,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? addLocation(StorageLocation location) {
+    if (!hasPermission(AppPermission.locationsManage)) {
+      return 'You do not have permission to manage storage locations.';
+    }
     final error = _locationValidationError(
       name: location.name,
       parentId: location.parentId,
@@ -2499,6 +2592,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? updateLocation(String originalId, StorageLocation updated) {
+    if (!hasPermission(AppPermission.locationsManage)) {
+      return 'You do not have permission to manage storage locations.';
+    }
     final index = storageLocations.indexWhere((l) => l.id == originalId);
     if (index < 0) return 'Location was not found.';
     final error = _locationValidationError(
@@ -2531,6 +2627,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? deleteLocation(String locationId) {
+    if (!hasPermission(AppPermission.locationsManage)) {
+      return 'You do not have permission to manage storage locations.';
+    }
     final location = locationById(locationId);
     if (location == null) return 'Location was not found.';
     if (childrenOf(locationId).isNotEmpty) {
@@ -2594,6 +2693,9 @@ class AppStore extends ChangeNotifier {
     List<ProductImage>? images,
     List<ProductLocation>? allocations,
   }) {
+    if (!hasPermission(AppPermission.itemsManage)) {
+      return 'You do not have permission to manage items.';
+    }
     final item = items.where(
       (candidate) => candidate.itemCd.toLowerCase() == itemCd.trim().toLowerCase(),
     );
@@ -2986,6 +3088,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? addItem(Item item) {
+    if (!hasPermission(AppPermission.itemsManage)) {
+      return 'You do not have permission to manage items.';
+    }
     final code = item.itemCd.trim();
     if (code.isEmpty) return 'Item code is required.';
     if (item.itemNm.trim().isEmpty) return 'Item name is required.';
@@ -3020,6 +3125,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? updateItem(String originalCode, Item updated) {
+    if (!hasPermission(AppPermission.itemsManage)) {
+      return 'You do not have permission to manage items.';
+    }
     final index = items.indexWhere(
       (i) => i.itemCd.toLowerCase() == originalCode.toLowerCase(),
     );
@@ -3075,6 +3183,7 @@ class AppStore extends ChangeNotifier {
   }
 
   void deleteItem(String itemCd) {
+    if (!hasPermission(AppPermission.itemsManage)) return;
     items.removeWhere(
       (i) => i.itemCd.toLowerCase() == itemCd.toLowerCase(),
     );
@@ -3195,6 +3304,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? addCustomer(Customer customer) {
+    if (!hasPermission(AppPermission.customersManage)) {
+      return 'You do not have permission to manage customers.';
+    }
     final trimNo = customer.custNo.trim();
     final trimTin = customer.custTin.trim();
     final trimNm = customer.custNm.trim();
@@ -3233,6 +3345,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? updateCustomer(String originalNo, Customer updated) {
+    if (!hasPermission(AppPermission.customersManage)) {
+      return 'You do not have permission to manage customers.';
+    }
     final index = customers.indexWhere((c) => c.custNo == originalNo);
     if (index < 0) return 'Customer not found.';
     final trimNo = updated.custNo.trim();
@@ -3276,6 +3391,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? deleteCustomer(String custNo) {
+    if (!hasPermission(AppPermission.customersManage)) {
+      return 'You do not have permission to manage customers.';
+    }
     final customer = customers.firstWhere(
       (c) => c.custNo == custNo,
       orElse: () => Customer(custNo: '', custTin: '', custNm: ''),
@@ -3292,10 +3410,118 @@ class AppStore extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Roles
+  // ---------------------------------------------------------------------------
+
+  String? addRole(AppRole role) {
+    if (!hasPermission(AppPermission.rolesManage)) {
+      return 'You do not have permission to manage roles.';
+    }
+    final name = role.name.trim();
+    if (name.isEmpty) return 'Role name is required.';
+    if (roles.any((entry) => entry.name.toLowerCase() == name.toLowerCase())) {
+      return 'A role with this name already exists.';
+    }
+    final rawId = role.id.trim();
+    final id = rawId.isEmpty ? 'role-${const Uuid().v4()}' : rawId;
+    if (roles.any((entry) => entry.id.toLowerCase() == id.toLowerCase())) {
+      return 'A role with this ID already exists.';
+    }
+    final normalized = AppRole(
+      id: id,
+      name: name,
+      description: role.description.trim(),
+      permissions: _sanitizePermissions(role.permissions),
+      isSystem: false,
+    );
+    roles.add(normalized);
+    _persistRoles();
+    notifyListeners();
+    return null;
+  }
+
+  String? updateRole(String roleId, AppRole updated) {
+    if (!hasPermission(AppPermission.rolesManage)) {
+      return 'You do not have permission to manage roles.';
+    }
+    final index = roles.indexWhere(
+      (entry) => entry.id.toLowerCase() == roleId.toLowerCase(),
+    );
+    if (index < 0) return 'Role not found.';
+    final existing = roles[index];
+    if (existing.isAdministrator) {
+      return 'The Administrator role always has full access and cannot be changed.';
+    }
+    final name = updated.name.trim();
+    if (name.isEmpty) return 'Role name is required.';
+    if (existing.isSystem && name != existing.name) {
+      return 'System role names cannot be changed.';
+    }
+    if (roles.any(
+      (entry) =>
+          entry.id.toLowerCase() != existing.id.toLowerCase() &&
+          entry.name.toLowerCase() == name.toLowerCase(),
+    )) {
+      return 'A role with this name already exists.';
+    }
+    final permissions = _sanitizePermissions(updated.permissions);
+    if (!permissions.contains(AppPermission.rolesManage.key) &&
+        _activePermissionCount(AppPermission.rolesManage) > 0 &&
+        _activePermissionCountExcludingRole(
+              existing,
+              AppPermission.rolesManage,
+            ) ==
+            0) {
+      return 'At least one active user must keep role management access.';
+    }
+    roles[index] = AppRole(
+      id: existing.id,
+      name: name,
+      description: updated.description.trim(),
+      permissions: permissions,
+      isSystem: existing.isSystem,
+    );
+    _persistRoles();
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteRole(String roleId) {
+    if (!hasPermission(AppPermission.rolesManage)) {
+      return 'You do not have permission to manage roles.';
+    }
+    final index = roles.indexWhere(
+      (entry) => entry.id.toLowerCase() == roleId.toLowerCase(),
+    );
+    if (index < 0) return 'Role not found.';
+    final existing = roles[index];
+    if (existing.isSystem) return 'System roles cannot be deleted.';
+    if (users.any((user) => roleForUser(user)?.id == existing.id)) {
+      return 'This role is assigned to one or more users.';
+    }
+    if (existing.hasPermission(AppPermission.rolesManage.key) &&
+        _activePermissionCount(AppPermission.rolesManage) > 0 &&
+        _activePermissionCountExcludingRole(
+              existing,
+              AppPermission.rolesManage,
+            ) ==
+            0) {
+      return 'At least one active user must keep role management access.';
+    }
+    roles.removeAt(index);
+    _persistRoles();
+    notifyListeners();
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
   // Users
   // ---------------------------------------------------------------------------
 
   String? addUser(AppUser user) {
+    if (!hasPermission(AppPermission.usersManage)) {
+      return 'You do not have permission to manage users.';
+    }
     final userId = user.userId.trim();
     final userNm = user.userNm.trim();
     final rawPwd = user.pwd;
@@ -3308,13 +3534,15 @@ class AppStore extends ChangeNotifier {
     if (users.any((u) => u.userId.toLowerCase() == userId.toLowerCase())) {
       return 'This user ID already exists.';
     }
+    final role = roleByIdentifier(user.role);
+    if (role == null) return 'Select a valid role.';
     final normalized = AppUser(
       userId: userId,
       userNm: userNm,
       pwd: PasswordHasher.isHashed(rawPwd)
           ? rawPwd
           : PasswordHasher.hashPassword(rawPwd),
-      role: user.role,
+      role: role.id,
       useYn: user.useYn,
     );
     users.add(normalized);
@@ -3324,6 +3552,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? updateUser(String originalId, AppUser updated) {
+    if (!hasPermission(AppPermission.usersManage)) {
+      return 'You do not have permission to manage users.';
+    }
     final index = users.indexWhere(
       (u) => u.userId.toLowerCase() == originalId.toLowerCase(),
     );
@@ -3343,6 +3574,8 @@ class AppStore extends ChangeNotifier {
         )) {
       return 'This user ID already exists.';
     }
+    final role = roleByIdentifier(updated.role);
+    if (role == null) return 'Select a valid role.';
     final previous = users[index];
     final isCurrent = currentUser?.userId.toLowerCase() ==
         previous.userId.toLowerCase();
@@ -3355,9 +3588,20 @@ class AppStore extends ChangeNotifier {
       pwd: PasswordHasher.isHashed(rawPwd)
           ? rawPwd
           : PasswordHasher.hashPassword(rawPwd),
-      role: updated.role,
+      role: role.id,
       useYn: updated.useYn,
     );
+    final nextUsers = [
+      for (final entry in users)
+        if (entry.userId.toLowerCase() == previous.userId.toLowerCase())
+          normalized
+        else
+          entry,
+    ];
+    if (_activePermissionCount(AppPermission.rolesManage) > 0 &&
+        _countActivePermission(nextUsers, AppPermission.rolesManage) == 0) {
+      return 'At least one active user must keep role management access.';
+    }
     users[index] = normalized;
     if (isCurrent) {
       currentUser = normalized;
@@ -3371,6 +3615,9 @@ class AppStore extends ChangeNotifier {
   }
 
   String? deleteUser(String userId) {
+    if (!hasPermission(AppPermission.usersManage)) {
+      return 'You do not have permission to manage users.';
+    }
     if (currentUser?.userId.toLowerCase() == userId.toLowerCase()) {
       return 'You cannot delete the signed-in user.';
     }
@@ -3378,9 +3625,17 @@ class AppStore extends ChangeNotifier {
         .where((u) => u.userId.toLowerCase() == userId.toLowerCase())
         .toList();
     if (target.isEmpty) return 'User not found.';
-    if (target.first.role == 'Administrator' &&
-        users.where((u) => u.role == 'Administrator' && u.useYn).length <= 1) {
+    final targetRole = roleForUser(target.first);
+    if (targetRole?.isAdministrator == true &&
+        _countActivePermission(users, AppPermission.rolesManage) <= 1) {
       return 'At least one active administrator is required.';
+    }
+    final nextUsers = users
+        .where((u) => u.userId.toLowerCase() != userId.toLowerCase())
+        .toList();
+    if (_activePermissionCount(AppPermission.rolesManage) > 0 &&
+        _countActivePermission(nextUsers, AppPermission.rolesManage) == 0) {
+      return 'At least one active user must keep role management access.';
     }
     users.removeWhere((u) => u.userId.toLowerCase() == userId.toLowerCase());
     _persistDeleteUser(target.first.userId);

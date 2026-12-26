@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/store_scope.dart';
@@ -41,6 +42,11 @@ class PurchasesPage extends StatefulWidget {
 
 class PurchasesPageState extends State<PurchasesPage> {
   void syncPurchases() {
+    final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.purchasesSync)) {
+      showAppSnack(context, 'You do not have permission to sync purchases.');
+      return;
+    }
     showAppSnack(context, 'Purchase list is up to date with VSDC.');
   }
 

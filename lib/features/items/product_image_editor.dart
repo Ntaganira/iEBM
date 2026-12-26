@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../services/image_optimizer.dart';
+import '../../shared/widgets/skeleton.dart';
 import '../../shared/widgets/ui.dart';
 
 /// Rotate/crop editor for one product photo. The source is processed again
@@ -169,10 +170,13 @@ class _ProductImageEditorDialogState extends State<ProductImageEditorDialog> {
                 const SizedBox(height: 12),
               ],
               if (_decoding)
-                const SizedBox(
+                SizedBox(
                   height: 280,
-                  child: Center(
-                    child: CircularProgressIndicator(color: AppColors.navy),
+                  child: Semantics(
+                    label: 'Loading photo',
+                    child: const Shimmer(
+                      child: SkeletonBox(height: 280, radius: 14),
+                    ),
                   ),
                 )
               else if (rotatedSize != null)

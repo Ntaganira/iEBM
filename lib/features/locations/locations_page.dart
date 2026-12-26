@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/app_store.dart';
 import '../../data/store_scope.dart';
@@ -16,7 +17,16 @@ class LocationsPage extends StatefulWidget {
 }
 
 class LocationsPageState extends State<LocationsPage> {
+  Future<bool> _canManageLocations() async {
+    final store = StoreScope.of(context);
+    if (store.hasPermission(AppPermission.locationsManage)) return true;
+    showAppSnack(context, 'You do not have permission to manage locations.');
+    return false;
+  }
+
   Future<void> openNewLocation() async {
+    if (!await _canManageLocations()) return;
+    if (!mounted) return;
     final saved = await showDialog<StorageLocation>(
       context: context,
       builder: (_) => const LocationEditorDialog(),
@@ -26,6 +36,8 @@ class LocationsPageState extends State<LocationsPage> {
   }
 
   Future<void> _openEdit(StorageLocation location) async {
+    if (!await _canManageLocations()) return;
+    if (!mounted) return;
     final saved = await showDialog<StorageLocation>(
       context: context,
       builder: (_) => LocationEditorDialog(location: location),
@@ -35,6 +47,8 @@ class LocationsPageState extends State<LocationsPage> {
   }
 
   Future<void> _delete(StorageLocation location) async {
+    if (!await _canManageLocations()) return;
+    if (!mounted) return;
     final store = StoreScope.of(context);
     final ok = await confirmDialog(
       context,
@@ -182,8 +196,14 @@ class LocationsPageState extends State<LocationsPage> {
                           store: store,
                           location: rows[i].node,
                           depth: rows[i].depth,
-                          onEdit: () => _openEdit(rows[i].node),
-                          onDelete: () => _delete(rows[i].node),
+                          onEdit: store.hasPermission(
+                                  AppPermission.locationsManage)
+                              ? () => _openEdit(rows[i].node)
+                              : null,
+                          onDelete: store.hasPermission(
+                                  AppPermission.locationsManage)
+                              ? () => _delete(rows[i].node)
+                              : null,
                         ),
                       ],
                     ],
@@ -207,8 +227,8 @@ class _LocationTreeRow extends StatelessWidget {
   final AppStore store;
   final StorageLocation location;
   final int depth;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   IconData get _icon => switch (location.levelType) {
         StorageLevel.store => Icons.store_mall_directory_outlined,
@@ -280,28 +300,30 @@ class _LocationTreeRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ],
-          IconButton(
-            tooltip: 'Edit location',
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            padding: EdgeInsets.zero,
-            onPressed: onEdit,
-            icon: const Icon(
-              Icons.edit_outlined,
-              size: 18,
-              color: AppColors.info,
+          if (onEdit != null)
+            IconButton(
+              tooltip: 'Edit location',
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              padding: EdgeInsets.zero,
+              onPressed: onEdit,
+              icon: const Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: AppColors.info,
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Delete location',
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            padding: EdgeInsets.zero,
-            onPressed: onDelete,
-            icon: const Icon(
-              Icons.delete_outline_rounded,
-              size: 18,
-              color: AppColors.danger,
+          if (onDelete != null)
+            IconButton(
+              tooltip: 'Delete location',
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              padding: EdgeInsets.zero,
+              onPressed: onDelete,
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: AppColors.danger,
+              ),
             ),
-          ),
         ],
       ),
     );

@@ -281,7 +281,6 @@ class _DashboardPageState extends State<DashboardPage> {
             '${formatNumber(invoices.length)} invoices · Avg ${_currencyMoney(currency, averageSale, withCurrency: false)}',
         icon: Icons.receipt_long_outlined,
         accent: AppColors.info,
-        height: 150,
       ),
       StatCard(
         title: 'VAT Collected',
@@ -291,7 +290,6 @@ class _DashboardPageState extends State<DashboardPage> {
             'Taxable base ${_currencyMoney(currency, taxableSales)}',
         icon: Icons.account_balance_outlined,
         accent: AppColors.gold,
-        height: 150,
       ),
       StatCard(
         title: 'Pending VSDC',
@@ -300,7 +298,6 @@ class _DashboardPageState extends State<DashboardPage> {
             pending == 0 ? 'All receipts submitted' : 'Awaiting RRA submission',
         icon: Icons.cloud_upload_outlined,
         accent: pending == 0 ? AppColors.success : AppColors.warning,
-        height: 150,
       ),
       StatCard(
         title: 'Stock Value',
@@ -310,7 +307,6 @@ class _DashboardPageState extends State<DashboardPage> {
             '${formatNumber(activeItems.length)} products · ${formatNumber(lowStockCount)} low stock',
         icon: Icons.inventory_2_outlined,
         accent: AppColors.success,
-        height: 150,
       ),
     ];
 
@@ -813,7 +809,7 @@ class _KpiGrid extends StatelessWidget {
             : width >= 520
                 ? 2
                 : 1;
-        const spacing = 14.0;
+        const spacing = 16.0;
         final itemWidth = (width - spacing * (columns - 1)) / columns;
         return Wrap(
           spacing: spacing,

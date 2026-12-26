@@ -1,8 +1,11 @@
+import '../rbac/app_permissions.dart';
+
 /// Top-level modules reachable from the sidebar.
 enum AppSection {
   dashboard,
   pos,
   users,
+  roles,
   changePassword,
   settings,
   posConfig,
@@ -22,6 +25,7 @@ extension AppSectionInfo on AppSection {
         AppSection.dashboard => 'Dashboard',
         AppSection.pos => 'Point of Sale (POS)',
         AppSection.users => 'User Management',
+        AppSection.roles => 'Roles & Permissions',
         AppSection.changePassword => 'Change Password',
         AppSection.settings => 'System Setting',
         AppSection.posConfig => 'POS Configuration',
@@ -47,6 +51,7 @@ extension AppSectionInfo on AppSection {
         AppSection.imports => 'Home / Imports',
         AppSection.stock => 'Home / Stock',
         AppSection.users ||
+        AppSection.roles ||
         AppSection.changePassword ||
         AppSection.settings ||
         AppSection.posConfig ||
@@ -54,8 +59,27 @@ extension AppSectionInfo on AppSection {
           'Home / Environment',
       };
 
+  AppPermission? get permission => switch (this) {
+        AppSection.dashboard => AppPermission.dashboardView,
+        AppSection.pos => AppPermission.posUse,
+        AppSection.users => AppPermission.usersView,
+        AppSection.roles => AppPermission.rolesView,
+        AppSection.changePassword => null,
+        AppSection.settings => AppPermission.settingsView,
+        AppSection.posConfig => AppPermission.posConfigView,
+        AppSection.codes => AppPermission.codesView,
+        AppSection.items => AppPermission.itemsView,
+        AppSection.locations => AppPermission.locationsView,
+        AppSection.customers => AppPermission.customersView,
+        AppSection.sales => AppPermission.salesView,
+        AppSection.purchases => AppPermission.purchasesView,
+        AppSection.imports => AppPermission.importsView,
+        AppSection.stock => AppPermission.stockView,
+      };
+
   bool get isEnvironmentSubpage =>
       this == AppSection.users ||
+      this == AppSection.roles ||
       this == AppSection.changePassword ||
       this == AppSection.settings ||
       this == AppSection.posConfig ||

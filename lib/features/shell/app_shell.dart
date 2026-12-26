@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/navigation/app_section.dart';
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/store_scope.dart';
@@ -15,6 +16,7 @@ import '../customers/customers_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../environment/environment_pages.dart';
 import '../environment/pos_configuration_page.dart';
+import '../environment/roles_page.dart';
 import '../items/items_page.dart';
 import '../locations/locations_page.dart';
 import '../operations/operations_pages.dart';
@@ -47,6 +49,7 @@ class _AppShellState extends State<AppShell> {
       GlobalKey<LocationsPageState>();
   final GlobalKey<CustomersPageState> _customersKey = GlobalKey<CustomersPageState>();
   final GlobalKey<UsersPageState> _usersKey = GlobalKey<UsersPageState>();
+  final GlobalKey<RolesPageState> _rolesKey = GlobalKey<RolesPageState>();
   final GlobalKey<CodesPageState> _codesKey = GlobalKey<CodesPageState>();
   final GlobalKey<PurchasesPageState> _purchasesKey = GlobalKey<PurchasesPageState>();
   late final HardwareScannerDetector _scanner;
@@ -58,6 +61,23 @@ class _AppShellState extends State<AppShell> {
     _scanner = HardwareScannerDetector(onScan: _onHardwareScan);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     _restoreSidebar();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = StoreScope.of(context);
+    final currentPermission = _section.permission;
+    if (currentPermission == null || store.hasPermission(currentPermission)) {
+      return;
+    }
+    for (final candidate in AppSection.values) {
+      final permission = candidate.permission;
+      if (permission == null || store.hasPermission(permission)) {
+        _section = candidate;
+        break;
+      }
+    }
   }
 
   @override
@@ -100,6 +120,14 @@ class _AppShellState extends State<AppShell> {
       return;
     }
     final resolvedTarget = target ?? _scanTargetForSection();
+    final store = StoreScope.of(context);
+    final permission = resolvedTarget == ScanTarget.pos
+        ? AppPermission.posUse
+        : AppPermission.itemsView;
+    if (!store.hasPermission(permission)) {
+      showAppSnack(context, 'You do not have permission to use product search.');
+      return;
+    }
     _scanner.reset();
     if (resolvedTarget == ScanTarget.pos && _section != AppSection.pos) {
       setState(() => _section = AppSection.pos);
@@ -163,6 +191,16 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _go(AppSection section) {
+    final store = StoreScope.of(context);
+    final permission = section.permission;
+    if (permission != null && !store.hasPermission(permission)) {
+      showAppSnack(
+        context,
+        'You do not have permission to open ${section.pageTitle}.',
+      );
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
     setState(() {
       _section = section;
       if (section.isEnvironmentSubpage) _envExpanded = true;
@@ -194,6 +232,7 @@ class _AppShellState extends State<AppShell> {
             onScan: () => unawaited(_openScanDialog(target: ScanTarget.pos)),
           ),
         AppSection.users => UsersPage(key: _usersKey),
+        AppSection.roles => RolesPage(key: _rolesKey),
         AppSection.changePassword => const ChangePasswordPage(),
         AppSection.settings => SettingsPage(
             onOpenPosConfig: () => _go(AppSection.posConfig),
@@ -221,14 +260,18 @@ class _AppShellState extends State<AppShell> {
     final width = MediaQuery.sizeOf(context).width;
     final desktop = width >= 1024;
     final sidebarWidth = _sidebarCollapsed ? 72.0 : 264.0;
+    final store = StoreScope.of(context);
     final sidebar = _Sidebar(
       section: _section,
       envExpanded: _envExpanded,
       onSelect: _go,
       onToggleEnv: _toggleEnv,
+      canAccess: (section) {
+        final permission = section.permission;
+        return permission == null || store.hasPermission(permission);
+      },
     );
 
-    final store = StoreScope.of(context);
     final pendingSales = store.pendingVsdcCount;
     final topActions = switch (_section) {
       AppSection.pos ||
@@ -239,71 +282,106 @@ class _AppShellState extends State<AppShell> {
       AppSection.imports ||
       AppSection.stock =>
         const <TopBarAction>[],
-      AppSection.users => [
-          TopBarAction(
-            icon: Icons.person_add_alt_1_rounded,
-            label: 'New User',
-            style: TopBarActionStyle.filled,
-            onPressed: () => _usersKey.currentState?.openNewUser(),
-          ),
-        ],
-      AppSection.items => [
-          TopBarAction(
-            icon: Icons.add_rounded,
-            label: 'New Item',
-            style: TopBarActionStyle.filled,
-            onPressed: () => _itemsKey.currentState?.openNewItem(),
-          ),
-        ],
-      AppSection.locations => [
-          TopBarAction(
-            icon: Icons.add_location_alt_outlined,
-            label: 'New Location',
-            style: TopBarActionStyle.filled,
-            onPressed: () => _locationsKey.currentState?.openNewLocation(),
-          ),
-        ],
-      AppSection.customers => [
-          TopBarAction(
-            icon: Icons.person_add_alt_1_rounded,
-            label: 'New Customer',
-            style: TopBarActionStyle.filled,
-            onPressed: () => _customersKey.currentState?.openNewCustomer(),
-          ),
-        ],
-      AppSection.codes => [
-          TopBarAction(
-            icon: Icons.sync_rounded,
-            label: 'Sync Codes',
-            onPressed: () => _codesKey.currentState?.syncCodes(),
-          ),
-        ],
-      AppSection.purchases => [
-          TopBarAction(
-            icon: Icons.sync_rounded,
-            label: 'Sync Purchases',
-            onPressed: () => _purchasesKey.currentState?.syncPurchases(),
-          ),
-        ],
+      AppSection.users =>
+        store.hasPermission(AppPermission.usersManage)
+            ? [
+                TopBarAction(
+                  icon: Icons.person_add_alt_1_rounded,
+                  label: 'New User',
+                  style: TopBarActionStyle.filled,
+                  onPressed: () => _usersKey.currentState?.openNewUser(),
+                ),
+              ]
+            : const <TopBarAction>[],
+      AppSection.roles =>
+        store.hasPermission(AppPermission.rolesManage)
+            ? [
+                TopBarAction(
+                  icon: Icons.add_moderator_outlined,
+                  label: 'New Role',
+                  style: TopBarActionStyle.filled,
+                  onPressed: () => _rolesKey.currentState?.openNewRole(),
+                ),
+              ]
+            : const <TopBarAction>[],
+      AppSection.items =>
+        store.hasPermission(AppPermission.itemsManage)
+            ? [
+                TopBarAction(
+                  icon: Icons.add_rounded,
+                  label: 'New Item',
+                  style: TopBarActionStyle.filled,
+                  onPressed: () => _itemsKey.currentState?.openNewItem(),
+                ),
+              ]
+            : const <TopBarAction>[],
+      AppSection.locations =>
+        store.hasPermission(AppPermission.locationsManage)
+            ? [
+                TopBarAction(
+                  icon: Icons.add_location_alt_outlined,
+                  label: 'New Location',
+                  style: TopBarActionStyle.filled,
+                  onPressed: () =>
+                      _locationsKey.currentState?.openNewLocation(),
+                ),
+              ]
+            : const <TopBarAction>[],
+      AppSection.customers =>
+        store.hasPermission(AppPermission.customersManage)
+            ? [
+                TopBarAction(
+                  icon: Icons.person_add_alt_1_rounded,
+                  label: 'New Customer',
+                  style: TopBarActionStyle.filled,
+                  onPressed: () =>
+                      _customersKey.currentState?.openNewCustomer(),
+                ),
+              ]
+            : const <TopBarAction>[],
+      AppSection.codes =>
+        store.hasPermission(AppPermission.codesSync)
+            ? [
+                TopBarAction(
+                  icon: Icons.sync_rounded,
+                  label: 'Sync Codes',
+                  onPressed: () => _codesKey.currentState?.syncCodes(),
+                ),
+              ]
+            : const <TopBarAction>[],
+      AppSection.purchases =>
+        store.hasPermission(AppPermission.purchasesSync)
+            ? [
+                TopBarAction(
+                  icon: Icons.sync_rounded,
+                  label: 'Sync Purchases',
+                  onPressed: () =>
+                      _purchasesKey.currentState?.syncPurchases(),
+                ),
+              ]
+            : const <TopBarAction>[],
       AppSection.sales => [
-          TopBarAction(
-            icon: Icons.cloud_upload_outlined,
-            label: 'Send to RRA',
-            tooltip: pendingSales == 0
-                ? 'All receipts are already sent to RRA'
-                : '$pendingSales receipt(s) awaiting submission to RRA',
-            onPressed: () => _salesKey.currentState?.sendAll(),
-          ),
-          TopBarAction(
-            icon: Icons.download_rounded,
-            label: 'Export VAT',
-            onPressed: () => _salesKey.currentState?.exportVatReport(),
-          ),
-          TopBarAction(
-            icon: Icons.download_rounded,
-            label: 'Export',
-            onPressed: () => _salesKey.currentState?.exportSalesReport(),
-          ),
+          if (store.hasPermission(AppPermission.salesSubmit))
+            TopBarAction(
+              icon: Icons.cloud_upload_outlined,
+              label: 'Send to RRA',
+              tooltip: pendingSales == 0
+                  ? 'All receipts are already sent to RRA'
+                  : '$pendingSales receipt(s) awaiting submission to RRA',
+              onPressed: () => _salesKey.currentState?.sendAll(),
+            ),
+          if (store.hasPermission(AppPermission.salesExport)) ...[
+            TopBarAction(
+              icon: Icons.download_rounded,
+              label: 'Export VAT',
+              onPressed: () => _salesKey.currentState?.exportVatReport(),
+            ),
+            TopBarAction(
+              icon: Icons.download_rounded,
+              label: 'Export',
+              onPressed: () => _salesKey.currentState?.exportSalesReport(),
+            ),
+          ],
           TopBarAction(
             icon: Icons.undo_rounded,
             label: 'Back',
@@ -382,12 +460,14 @@ class _Sidebar extends StatelessWidget {
     required this.envExpanded,
     required this.onSelect,
     required this.onToggleEnv,
+    required this.canAccess,
   });
 
   final AppSection section;
   final bool envExpanded;
   final ValueChanged<AppSection> onSelect;
   final VoidCallback onToggleEnv;
+  final bool Function(AppSection section) canAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -429,15 +509,16 @@ class _Sidebar extends StatelessWidget {
                           Container(
                             width: 42,
                             height: 42,
-                            alignment: Alignment.center,
+                            clipBehavior: Clip.antiAlias,
                             decoration: BoxDecoration(
-                              color: AppColors.gold,
+                              color: Colors.white,
                               borderRadius: BorderRadius.circular(11),
                             ),
-                            child: const Icon(
-                              Icons.receipt_long_rounded,
-                              color: Colors.white,
-                              size: 22,
+                            child: Image.asset(
+                              'assets/branding/logo_2030_icon.png',
+                              fit: BoxFit.cover,
+                              filterQuality: FilterQuality.high,
+                              semanticLabel: 'Curuza',
                             ),
                           ),
                           if (expanded) ...[
@@ -492,69 +573,78 @@ class _Sidebar extends StatelessWidget {
                 child: ListView(
                   padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 8),
                   children: [
-                    _NavTile(
-                      icon: Icons.dashboard_outlined,
-                      label: 'Dashboard',
-                      active: section == AppSection.dashboard,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.dashboard),
-                    ),
-                    _NavTile(
-                      icon: Icons.point_of_sale_rounded,
-                      label: 'Point of Sale',
-                      active: section == AppSection.pos,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.pos),
-                    ),
-                    _NavTile(
-                      icon: Icons.receipt_long_outlined,
-                      label: 'Sales Management',
-                      active: section == AppSection.sales,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.sales),
-                    ),
-                    _NavTile(
-                      icon: Icons.people_outline_rounded,
-                      label: 'Customer Management',
-                      active: section == AppSection.customers,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.customers),
-                    ),
-                    _NavTile(
-                      icon: Icons.category_outlined,
-                      label: 'Item Management',
-                      active: section == AppSection.items,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.items),
-                    ),
-                    _NavTile(
-                      icon: Icons.warehouse_outlined,
-                      label: 'Storage Locations',
-                      active: section == AppSection.locations,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.locations),
-                    ),
-                    _NavTile(
-                      icon: Icons.shopping_cart_outlined,
-                      label: 'Purchase Management',
-                      active: section == AppSection.purchases,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.purchases),
-                    ),
-                    _NavTile(
-                      icon: Icons.local_shipping_outlined,
-                      label: 'Import Management',
-                      active: section == AppSection.imports,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.imports),
-                    ),
-                    _NavTile(
-                      icon: Icons.inventory_2_outlined,
-                      label: 'Stock Management',
-                      active: section == AppSection.stock,
-                      collapsed: !expanded,
-                      onTap: () => onSelect(AppSection.stock),
-                    ),
+                    if (canAccess(AppSection.dashboard))
+                      _NavTile(
+                        icon: Icons.dashboard_outlined,
+                        label: 'Dashboard',
+                        active: section == AppSection.dashboard,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.dashboard),
+                      ),
+                    if (canAccess(AppSection.pos))
+                      _NavTile(
+                        icon: Icons.point_of_sale_rounded,
+                        label: 'Point of Sale',
+                        active: section == AppSection.pos,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.pos),
+                      ),
+                    if (canAccess(AppSection.sales))
+                      _NavTile(
+                        icon: Icons.receipt_long_outlined,
+                        label: 'Sales Management',
+                        active: section == AppSection.sales,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.sales),
+                      ),
+                    if (canAccess(AppSection.customers))
+                      _NavTile(
+                        icon: Icons.people_outline_rounded,
+                        label: 'Customer Management',
+                        active: section == AppSection.customers,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.customers),
+                      ),
+                    if (canAccess(AppSection.items))
+                      _NavTile(
+                        icon: Icons.category_outlined,
+                        label: 'Item Management',
+                        active: section == AppSection.items,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.items),
+                      ),
+                    if (canAccess(AppSection.locations))
+                      _NavTile(
+                        icon: Icons.warehouse_outlined,
+                        label: 'Storage Locations',
+                        active: section == AppSection.locations,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.locations),
+                      ),
+                    if (canAccess(AppSection.purchases))
+                      _NavTile(
+                        icon: Icons.shopping_cart_outlined,
+                        label: 'Purchase Management',
+                        active: section == AppSection.purchases,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.purchases),
+                      ),
+                    if (canAccess(AppSection.imports))
+                      _NavTile(
+                        icon: Icons.local_shipping_outlined,
+                        label: 'Import Management',
+                        active: section == AppSection.imports,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.imports),
+                      ),
+                    if (canAccess(AppSection.stock))
+                      _NavTile(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'Stock Management',
+                        active: section == AppSection.stock,
+                        collapsed: !expanded,
+                        onTap: () => onSelect(AppSection.stock),
+                      ),
                     _NavTile(
                       icon: Icons.tune_rounded,
                       label: 'Environment',
@@ -578,31 +668,41 @@ class _Sidebar extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              _SubNavTile(
-                                label: 'User Management',
-                                active: section == AppSection.users,
-                                onTap: () => onSelect(AppSection.users),
-                              ),
+                              if (canAccess(AppSection.users))
+                                _SubNavTile(
+                                  label: 'User Management',
+                                  active: section == AppSection.users,
+                                  onTap: () => onSelect(AppSection.users),
+                                ),
+                              if (canAccess(AppSection.roles))
+                                _SubNavTile(
+                                  label: 'Roles & Permissions',
+                                  active: section == AppSection.roles,
+                                  onTap: () => onSelect(AppSection.roles),
+                                ),
                               _SubNavTile(
                                 label: 'Change Password',
                                 active: section == AppSection.changePassword,
                                 onTap: () => onSelect(AppSection.changePassword),
                               ),
-                              _SubNavTile(
-                                label: 'System Setting',
-                                active: section == AppSection.settings,
-                                onTap: () => onSelect(AppSection.settings),
-                              ),
-                              _SubNavTile(
-                                label: 'POS Configuration',
-                                active: section == AppSection.posConfig,
-                                onTap: () => onSelect(AppSection.posConfig),
-                              ),
-                              _SubNavTile(
-                                label: 'Currency Management',
-                                active: section == AppSection.codes,
-                                onTap: () => onSelect(AppSection.codes),
-                              ),
+                              if (canAccess(AppSection.settings))
+                                _SubNavTile(
+                                  label: 'System Setting',
+                                  active: section == AppSection.settings,
+                                  onTap: () => onSelect(AppSection.settings),
+                                ),
+                              if (canAccess(AppSection.posConfig))
+                                _SubNavTile(
+                                  label: 'POS Configuration',
+                                  active: section == AppSection.posConfig,
+                                  onTap: () => onSelect(AppSection.posConfig),
+                                ),
+                              if (canAccess(AppSection.codes))
+                                _SubNavTile(
+                                  label: 'Currency Management',
+                                  active: section == AppSection.codes,
+                                  onTap: () => onSelect(AppSection.codes),
+                                ),
                             ],
                           ),
                         ),
@@ -1130,7 +1230,7 @@ class _TopBarUser extends StatelessWidget {
         icon: const Icon(
           Icons.logout_rounded,
           size: 18,
-          color: AppColors.muted,
+          color: Colors.white,
         ),
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(),
@@ -1146,9 +1246,13 @@ class _TopBarUser extends StatelessWidget {
       height: 48,
       padding: EdgeInsets.fromLTRB(showDetails ? 8 : 6, 5, 4, 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFF5F7FA),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF0C2C60), AppColors.navyDeep],
+        ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
       ),
       child: showDetails
           ? Row(
@@ -1165,7 +1269,7 @@ class _TopBarUser extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: AppColors.text,
+                          color: Colors.white,
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
                         ),
@@ -1176,7 +1280,7 @@ class _TopBarUser extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: AppColors.muted,
+                          color: Colors.white70,
                           fontSize: 11,
                         ),
                       ),

@@ -4,13 +4,19 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/rbac/app_permissions.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/store_scope.dart';
 import '../../models/models.dart';
 import '../../services/image_optimizer.dart';
 import '../../shared/widgets/ui.dart';
 
-const _roles = ['Administrator', 'Manager', 'Cashier'];
+PillTone _roleTone(AppRole? role) => switch (role?.id) {
+      AppRole.administratorId => PillTone.info,
+      AppRole.managerId => PillTone.purple,
+      AppRole.cashierId => PillTone.neutral,
+      _ => PillTone.success,
+    };
 
 // -----------------------------------------------------------------------------
 // User management
@@ -28,6 +34,11 @@ class UsersPageState extends State<UsersPage> {
   Future<void> openNewUser() => _openUserDialog(null);
 
   Future<void> _openUserDialog(AppUser? user) async {
+    final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.usersManage)) {
+      showAppSnack(context, 'You do not have permission to manage users.');
+      return;
+    }
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _UserDialog(user: user),
@@ -41,6 +52,10 @@ class UsersPageState extends State<UsersPage> {
 
   Future<void> _deleteUser(AppUser user) async {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.usersManage)) {
+      showAppSnack(context, 'You do not have permission to manage users.');
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Delete user?',
@@ -63,6 +78,7 @@ class UsersPageState extends State<UsersPage> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final compact = MediaQuery.sizeOf(context).width < 700;
+    final canManage = store.hasPermission(AppPermission.usersManage);
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(compact ? 16 : 24),
@@ -92,6 +108,13 @@ class UsersPageState extends State<UsersPage> {
               ],
             ),
           ),
+          if (!canManage) ...[
+            const SizedBox(height: 12),
+            const InlineMessage(
+              message: 'You have read-only access to user accounts.',
+              isError: false,
+            ),
+          ],
           const SizedBox(height: 16),
           AppCard(
             padding: EdgeInsets.zero,
@@ -112,12 +135,8 @@ class UsersPageState extends State<UsersPage> {
                       appCell(user.userId, bold: true),
                       appCell(user.userNm),
                       PillBadge(
-                        label: user.role,
-                        tone: user.role == 'Administrator'
-                            ? PillTone.info
-                            : user.role == 'Manager'
-                                ? PillTone.purple
-                                : PillTone.neutral,
+                        label: store.roleNameForUser(user),
+                        tone: _roleTone(store.roleForUser(user)),
                         dense: true,
                       ),
                       PillBadge(
@@ -125,33 +144,49 @@ class UsersPageState extends State<UsersPage> {
                         tone: user.useYn ? PillTone.success : PillTone.neutral,
                         dense: true,
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Edit user',
-                            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(
-                              Icons.edit_outlined,
-                              size: 18,
-                              color: AppColors.info,
+                      if (canManage)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit user',
+                              constraints: const BoxConstraints(
+                                minWidth: 30,
+                                minHeight: 30,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: AppColors.info,
+                              ),
+                              onPressed: () => _openUserDialog(user),
                             ),
-                            onPressed: () => _openUserDialog(user),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete user',
-                            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                              color: AppColors.danger,
+                            IconButton(
+                              tooltip: 'Delete user',
+                              constraints: const BoxConstraints(
+                                minWidth: 30,
+                                minHeight: 30,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: AppColors.danger,
+                              ),
+                              onPressed: () => _deleteUser(user),
                             ),
-                            onPressed: () => _deleteUser(user),
+                          ],
+                        )
+                      else
+                        const Tooltip(
+                          message: 'User management access required',
+                          child: Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: AppColors.muted,
                           ),
-                        ],
-                      ),
+                        ),
                     ],
                   ),
               ],
@@ -179,6 +214,7 @@ class _UserDialogState extends State<_UserDialog> {
   late String _role;
   late bool _useYn;
   bool _obscure = true;
+  bool _roleInitialized = false;
   String? _error;
 
   @override
@@ -188,8 +224,25 @@ class _UserDialogState extends State<_UserDialog> {
     _userId = TextEditingController(text: user?.userId ?? '');
     _userNm = TextEditingController(text: user?.userNm ?? '');
     _pwd = TextEditingController();
-    _role = _roles.contains(user?.role) ? user!.role : 'Cashier';
+    _role = AppRole.cashierId;
     _useYn = user?.useYn ?? true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_roleInitialized) return;
+    _roleInitialized = true;
+    final store = StoreScope.of(context);
+    final existing = widget.user == null
+        ? null
+        : store.roleForUser(widget.user!);
+    if (existing != null) {
+      _role = existing.id;
+    } else if (store.roles.isNotEmpty) {
+      _role = store.roleByIdentifier(AppRole.cashierId)?.id ??
+          store.roles.first.id;
+    }
   }
 
   @override
@@ -231,7 +284,13 @@ class _UserDialogState extends State<_UserDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final roleOptions = _roles.contains(_role) ? _roles : [..._roles, _role];
+    final store = StoreScope.of(context);
+    final roleOptions = store.roles;
+    final selectedRole = roleOptions.any((role) => role.id == _role)
+        ? _role
+        : roleOptions.isEmpty
+            ? _role
+            : roleOptions.first.id;
 
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
@@ -284,13 +343,14 @@ class _UserDialogState extends State<_UserDialog> {
                           LabeledField(
                             label: 'Role',
                             child: AppDropdown<String>(
-                              value: _role,
+                              value: selectedRole,
                               items: dropdownOptions([
                                 for (final role in roleOptions)
-                                  (value: role, label: role),
+                                  (value: role.id, label: role.name),
                               ]),
-                              onChanged: (value) =>
-                                  setState(() => _role = value ?? 'Cashier'),
+                              onChanged: (value) => setState(
+                                () => _role = value ?? selectedRole,
+                              ),
                             ),
                           ),
                           LabeledField(
@@ -749,6 +809,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _save() {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.settingsManage)) {
+      setState(
+        () => _error = 'You do not have permission to change system settings.',
+      );
+      return;
+    }
     final tin = _tin.text.trim();
     if (tin.isEmpty) {
       setState(() => _error = 'TIN is required.');
@@ -795,13 +861,15 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final compact = MediaQuery.sizeOf(context).width < 700;
+    final canManage = store.hasPermission(AppPermission.settingsManage);
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(compact ? 16 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.onOpenPosConfig != null) ...[
+          if (widget.onOpenPosConfig != null &&
+              store.hasPermission(AppPermission.posConfigView)) ...[
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 860),
               child: AppCard(
@@ -877,6 +945,16 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             const SizedBox(height: 16),
+          ],
+          if (!canManage) ...[
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: const InlineMessage(
+                message: 'You have read-only access to system settings.',
+                isError: false,
+              ),
+            ),
+            const SizedBox(height: 12),
           ],
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
@@ -993,7 +1071,9 @@ class _SettingsPageState extends State<SettingsPage> {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  onPressed: _logoBusy ? null : _pickLogo,
+                                  onPressed: _logoBusy || !canManage
+                                      ? null
+                                      : _pickLogo,
                                   icon: _logoBusy
                                       ? const SizedBox(
                                           width: 15,
@@ -1014,7 +1094,9 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                                 if (_logoBytes != null)
                                   TextButton.icon(
-                                    onPressed: _logoBusy ? null : _removeLogo,
+                                    onPressed: _logoBusy || !canManage
+                                      ? null
+                                      : _removeLogo,
                                     icon: const Icon(
                                       Icons.delete_outline_rounded,
                                       size: 17,
@@ -1158,8 +1240,10 @@ class _SettingsPageState extends State<SettingsPage> {
                               Switch(
                                 key: const Key('settings-demo-mode'),
                                 value: _demoMode,
-                                onChanged: (value) =>
-                                    setState(() => _demoMode = value),
+                                onChanged: canManage
+                                    ? (value) =>
+                                        setState(() => _demoMode = value)
+                                    : null,
                               ),
                             ],
                           ),
@@ -1197,7 +1281,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: FilledButton.icon(
-                      onPressed: _save,
+                      onPressed: canManage ? _save : null,
                       icon: const Icon(Icons.check_rounded, size: 18),
                       label: const Text('Save Settings'),
                     ),
@@ -1249,6 +1333,10 @@ class CodesPageState extends State<CodesPage> {
 
   void syncCodes() {
     final store = StoreScope.of(context);
+    if (!store.hasPermission(AppPermission.codesSync)) {
+      showAppSnack(context, 'You do not have permission to sync reference codes.');
+      return;
+    }
     showAppSnack(
       context,
       'Code list is up to date (${store.codes.length} codes from the last sync).',
@@ -1337,6 +1425,8 @@ class CodesPageState extends State<CodesPage> {
                   )
                 : AppTable(
                     minWidth: 760,
+                    paginationResetKey:
+                        '$_cls|${_searchController.text.trim().toLowerCase()}',
                     columns: const [
                       AppTableColumn('Class Code', flex: 1.0),
                       AppTableColumn('Class', flex: 2.0),

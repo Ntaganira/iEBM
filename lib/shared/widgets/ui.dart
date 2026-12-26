@@ -110,6 +110,8 @@ class AppCard extends StatelessWidget {
   }
 }
 
+const double kpiCardHeight = 96;
+
 /// Mockup-style KPI card: normal-case grey title, bold navy figure and a
 /// tinted icon tile in the top-right corner.
 class StatCard extends StatelessWidget {
@@ -122,7 +124,7 @@ class StatCard extends StatelessWidget {
     this.captionLeading,
     this.icon,
     this.accent = AppColors.navy,
-    this.height = 170,
+    this.height = kpiCardHeight,
   });
 
   final String title;
@@ -139,42 +141,40 @@ class StatCard extends StatelessWidget {
     return SizedBox(
       height: height,
       child: AppCard(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF42526B),
-                        height: 1.25,
-                      ),
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF42526B),
+                      height: 1.25,
                     ),
                   ),
                 ),
-                if (icon != null)
+                if (icon != null) ...[
+                  const SizedBox(width: 8),
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 26,
+                    height: 26,
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(icon, size: 20, color: accent),
+                    child: Icon(icon, size: 15, color: accent),
                   ),
+                ],
               ],
             ),
-            const Spacer(),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -183,9 +183,10 @@ class StatCard extends StatelessWidget {
                   Text(
                     currency!,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: _kSoftText,
+                      height: 1.2,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -196,38 +197,37 @@ class StatCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 30,
+                      fontSize: 23,
                       fontWeight: FontWeight.w800,
                       color: AppColors.navy,
-                      letterSpacing: -0.6,
+                      letterSpacing: -0.5,
+                      height: 1.15,
                     ),
                   ),
                 ),
               ],
             ),
             if (caption != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  children: [
-                    if (captionLeading != null) ...[
-                      captionLeading!,
-                      const SizedBox(width: 4),
-                    ],
-                    Expanded(
-                      child: Text(
-                        caption!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.muted,
-                          fontWeight: FontWeight.w500,
-                        ),
+              Row(
+                children: [
+                  if (captionLeading != null) ...[
+                    captionLeading!,
+                    const SizedBox(width: 4),
+                  ],
+                  Expanded(
+                    child: Text(
+                      caption!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w500,
+                        height: 1.2,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
           ],
         ),
@@ -245,35 +245,40 @@ class KpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: _kSoftText,
+    return SizedBox(
+      height: kpiCardHeight,
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: _kSoftText,
+                height: 1.2,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              color: AppColors.navy,
-              letterSpacing: -0.5,
+            const SizedBox(height: 8),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: AppColors.navy,
+                letterSpacing: -0.5,
+                height: 1.15,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -644,10 +649,10 @@ class AppTableRow {
 }
 
 /// Full-width table matching the Smart Invoice mockup: tinted header strip,
-/// hairline row dividers, hover highlight, selected row accent and flexible
+/// hairline row dividers, hover highlight, selected row accent, flexible
 /// columns that stretch to fill the card (or scroll horizontally below
-/// [minWidth]).
-class AppTable extends StatelessWidget {
+/// [minWidth]), and built-in pagination.
+class AppTable extends StatefulWidget {
   const AppTable({
     super.key,
     required this.columns,
@@ -656,6 +661,9 @@ class AppTable extends StatelessWidget {
     this.headingHeight = 46,
     this.rowHeight = 56,
     this.horizontalPadding = 20,
+    this.pageSize = 10,
+    this.paginated = true,
+    this.paginationResetKey,
   });
 
   final List<AppTableColumn> columns;
@@ -664,32 +672,58 @@ class AppTable extends StatelessWidget {
   final double headingHeight;
   final double rowHeight;
   final double horizontalPadding;
+  final int pageSize;
+  final bool paginated;
+  final Object? paginationResetKey;
+
+  @override
+  State<AppTable> createState() => _AppTableState();
+}
+
+class _AppTableState extends State<AppTable> {
+  int _page = 0;
+
+  @override
+  void didUpdateWidget(covariant AppTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final pageSize = widget.pageSize < 1 ? 1 : widget.pageSize;
+    final pageCount = widget.rows.isEmpty
+        ? 1
+        : (widget.rows.length + pageSize - 1) ~/ pageSize;
+    if (oldWidget.paginationResetKey != widget.paginationResetKey ||
+        oldWidget.pageSize != widget.pageSize) {
+      _page = 0;
+    } else if (_page >= pageCount) {
+      _page = pageCount - 1;
+    }
+  }
 
   Widget _buildHeader() {
     return Container(
-      height: headingHeight,
+      height: widget.headingHeight,
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
       decoration: const BoxDecoration(
         color: _kTableHeader,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
-          for (var i = 0; i < columns.length; i++) ...[
+          for (var i = 0; i < widget.columns.length; i++) ...[
             if (i > 0) const SizedBox(width: 12),
             Expanded(
-              flex: _flexInt(columns[i].flex),
+              flex: _flexInt(widget.columns[i].flex),
               child: Align(
-                alignment: columns[i].numeric
+                alignment: widget.columns[i].numeric
                     ? Alignment.centerRight
                     : Alignment.centerLeft,
                 child: Text(
-                  columns[i].label,
+                  widget.columns[i].label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign:
-                      columns[i].numeric ? TextAlign.right : TextAlign.left,
+                  textAlign: widget.columns[i].numeric
+                      ? TextAlign.right
+                      : TextAlign.left,
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -706,11 +740,24 @@ class AppTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pageSize = widget.pageSize < 1 ? 1 : widget.pageSize;
+    final pageCount = widget.rows.isEmpty
+        ? 1
+        : (widget.rows.length + pageSize - 1) ~/ pageSize;
+    final currentPage = _page.clamp(0, pageCount - 1);
+    final paged = widget.paginated && widget.rows.isNotEmpty;
+    final start = paged ? currentPage * pageSize : 0;
+    final visibleRows = paged
+        ? widget.rows.skip(start).take(pageSize).toList()
+        : widget.rows;
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final available =
-            constraints.maxWidth.isFinite ? constraints.maxWidth : minWidth;
-        final width = available > minWidth ? available : minWidth;
+        final available = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : widget.minWidth;
+        final width =
+            available > widget.minWidth ? available : widget.minWidth;
         final table = SizedBox(
           width: width,
           child: Column(
@@ -718,24 +765,122 @@ class AppTable extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeader(),
-              for (final row in rows)
+              for (final row in visibleRows)
                 _AppTableRowView(
-                  columns: columns,
+                  columns: widget.columns,
                   row: row,
-                  rowHeight: rowHeight,
-                  horizontalPadding: horizontalPadding,
+                  rowHeight: widget.rowHeight,
+                  horizontalPadding: widget.horizontalPadding,
                 ),
             ],
           ),
         );
-        if (constraints.maxWidth.isFinite && width > constraints.maxWidth + 0.5) {
-          return SingleChildScrollView(
+        final Widget tableView;
+        if (constraints.maxWidth.isFinite &&
+            width > constraints.maxWidth + 0.5) {
+          tableView = SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: table,
           );
+        } else {
+          tableView = table;
         }
-        return table;
+        if (!paged) return tableView;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            tableView,
+            _AppTablePagination(
+              page: currentPage,
+              pageCount: pageCount,
+              start: start,
+              end: start + visibleRows.length,
+              total: widget.rows.length,
+              onPrevious: currentPage > 0
+                  ? () => setState(() => _page = currentPage - 1)
+                  : null,
+              onNext: currentPage + 1 < pageCount
+                  ? () => setState(() => _page = currentPage + 1)
+                  : null,
+            ),
+          ],
+        );
       },
+    );
+  }
+}
+
+class _AppTablePagination extends StatelessWidget {
+  const _AppTablePagination({
+    required this.page,
+    required this.pageCount,
+    required this.start,
+    required this.end,
+    required this.total,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final int page;
+  final int pageCount;
+  final int start;
+  final int end;
+  final int total;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Showing ${start + 1}-$end of $total',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Page ${page + 1} of $pageCount',
+            maxLines: 1,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            key: const ValueKey('app-table-prev'),
+            tooltip: 'Previous page',
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            icon: const Icon(Icons.chevron_left_rounded, size: 20),
+            onPressed: onPrevious,
+          ),
+          IconButton(
+            key: const ValueKey('app-table-next'),
+            tooltip: 'Next page',
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            icon: const Icon(Icons.chevron_right_rounded, size: 20),
+            onPressed: onNext,
+          ),
+        ],
+      ),
     );
   }
 }

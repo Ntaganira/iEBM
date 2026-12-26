@@ -23,6 +23,7 @@ class PrefsAppDataRepository implements AppDataRepository {
   static const _kSales = 'iebm.sales';
   static const _kQueue = 'iebm.vsdcQueue';
   static const _kMasterData = 'iebm.masterData.v1';
+  static const _kRoles = 'iebm.roles.v1';
 
   final SharedPreferences _prefs;
   DeviceSettings? _settings;
@@ -31,6 +32,7 @@ class PrefsAppDataRepository implements AppDataRepository {
   List<Sale> _sales = [];
   List<VsdcQueueEntry> _queue = [];
   MasterDataCatalog _masterData = const MasterDataCatalog();
+  List<AppRole> _roles = [];
   Future<void> _tail = Future<void>.value();
 
   @override
@@ -54,6 +56,7 @@ class PrefsAppDataRepository implements AppDataRepository {
     _queue = _readList(_kQueue, VsdcQueueEntry.fromJson) ?? [];
     _masterData = _readMap(_kMasterData, MasterDataCatalog.fromJson) ??
         const MasterDataCatalog();
+    _roles = _readList(_kRoles, AppRole.fromJson) ?? [];
   }
 
   T? _readMap<T>(String key, T Function(Map<String, dynamic>) fromJson) {
@@ -104,6 +107,7 @@ class PrefsAppDataRepository implements AppDataRepository {
           .map((entry) => VsdcQueueEntry.fromJson(entry.toJson()))
           .toList(),
       masterData: MasterDataCatalog.fromJson(_masterData.toJson()),
+      roles: _roles.map((role) => AppRole.fromJson(role.toJson())).toList(),
     );
   }
 
@@ -146,6 +150,13 @@ class PrefsAppDataRepository implements AppDataRepository {
 
   Future<void> _persistMasterData() async {
     await _prefs.setString(_kMasterData, jsonEncode(_masterData.toJson()));
+  }
+
+  Future<void> _persistRoles() async {
+    await _prefs.setString(
+      _kRoles,
+      jsonEncode(_roles.map((role) => role.toJson()).toList()),
+    );
   }
 
   @override
@@ -257,6 +268,12 @@ class PrefsAppDataRepository implements AppDataRepository {
       });
 
   @override
+  Future<void> saveRoles(List<AppRole> roles) => _enqueue(() async {
+        _roles = roles.map((role) => AppRole.fromJson(role.toJson())).toList();
+        await _persistRoles();
+      });
+
+  @override
   Future<void> replaceAll(AppDataSnapshot snapshot) => _enqueue(() async {
         _settings = DeviceSettings.fromJson(snapshot.settings.toJson());
         _users = snapshot.users.map(_securedUser).toList();
@@ -271,12 +288,16 @@ class PrefsAppDataRepository implements AppDataRepository {
             .where((entry) => saleIds.contains(entry.invcNo))
             .toList();
         _masterData = MasterDataCatalog.fromJson(snapshot.masterData.toJson());
+        _roles = snapshot.roles
+            .map((role) => AppRole.fromJson(role.toJson()))
+            .toList();
         await _persistSettings();
         await _persistUsers();
         await _persistCustomers();
         await _persistSales();
         await _persistQueue();
         await _persistMasterData();
+        await _persistRoles();
       });
 
   @override

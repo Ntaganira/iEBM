@@ -574,6 +574,7 @@ class PosPageState extends State<PosPage> {
               );
             },
           ),
+          const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < 640;

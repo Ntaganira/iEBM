@@ -303,12 +303,10 @@ class _BrandPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final logo = Container(
-      width: compact ? 92 : 180,
-      height: compact ? 48 : 112,
-      padding: EdgeInsets.all(compact ? 4 : 8),
-      alignment: Alignment.center,
+      width: compact ? 104 : 200,
+      height: compact ? 59 : 112,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
         borderRadius: BorderRadius.circular(compact ? 12 : 16),
         boxShadow: [
           BoxShadow(
@@ -320,9 +318,9 @@ class _BrandPanel extends StatelessWidget {
       ),
       child: Image.asset(
         'assets/branding/logo_2030.png',
-        fit: BoxFit.contain,
+        fit: BoxFit.cover,
         filterQuality: FilterQuality.high,
-        semanticLabel: '2030',
+        semanticLabel: 'Curuza Smart Invoice',
       ),
     );
 

@@ -267,6 +267,12 @@ class SqliteAppDataRepository implements AppDataRepository {
         payload_json TEXT NOT NULL DEFAULT '{}'
       )
     ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS roles (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        payload_json TEXT NOT NULL DEFAULT '[]'
+      )
+    ''');
     await _ensureColumn(
       db,
       'customers',
@@ -354,6 +360,21 @@ class SqliteAppDataRepository implements AppDataRepository {
         masterData = const MasterDataCatalog();
       }
     }
+    final roleRows = await db.query('roles', limit: 1);
+    var roles = <AppRole>[];
+    if (roleRows.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(_str(roleRows.first['payload_json'], '[]'));
+        if (decoded is List) {
+          roles = decoded
+              .whereType<Map>()
+              .map((entry) => AppRole.fromJson(Map<String, dynamic>.from(entry)))
+              .toList();
+        }
+      } catch (_) {
+        roles = <AppRole>[];
+      }
+    }
     final itemsBySale = <int, List<SaleItem>>{};
     for (final row in itemRows) {
       final invcNo = _int(row['invc_no']);
@@ -369,6 +390,7 @@ class SqliteAppDataRepository implements AppDataRepository {
       ],
       queue: queueRows.map(_queueFromRow).toList(),
       masterData: masterData,
+      roles: roles,
     );
   }
 
@@ -514,6 +536,20 @@ class SqliteAppDataRepository implements AppDataRepository {
       });
 
   @override
+  Future<void> saveRoles(List<AppRole> roles) => _enqueue(() async {
+        await _database.insert(
+          'roles',
+          {
+            'id': 1,
+            'payload_json': jsonEncode(
+              roles.map((role) => role.toJson()).toList(),
+            ),
+          },
+          conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
+        );
+      });
+
+  @override
   Future<void> replaceAll(AppDataSnapshot snapshot) => _enqueue(() async {
         await _database.transaction((txn) async {
           await txn.delete('vsdc_sync_queue');
@@ -523,6 +559,7 @@ class SqliteAppDataRepository implements AppDataRepository {
           await txn.delete('users');
           await txn.delete('device_settings');
           await txn.delete('master_data');
+          await txn.delete('roles');
           await txn.insert(
             'master_data',
             {
@@ -530,6 +567,17 @@ class SqliteAppDataRepository implements AppDataRepository {
               'payload_json': jsonEncode(snapshot.masterData.toJson()),
             },
           );
+          if (snapshot.roles.isNotEmpty) {
+            await txn.insert(
+              'roles',
+              {
+                'id': 1,
+                'payload_json': jsonEncode(
+                  snapshot.roles.map((role) => role.toJson()).toList(),
+                ),
+              },
+            );
+          }
           await txn.insert(
             'device_settings',
             _settingsToRow(snapshot.settings),

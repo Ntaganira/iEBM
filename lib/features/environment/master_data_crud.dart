@@ -307,10 +307,8 @@ class MasterDataCrudView<T> extends StatefulWidget {
 }
 
 class _MasterDataCrudViewState<T> extends State<MasterDataCrudView<T>> {
-  static const _pageSize = 8;
   final TextEditingController _search = TextEditingController();
   _StatusFilter _filter = _StatusFilter.all;
-  int _page = 0;
 
   @override
   void dispose() {
@@ -405,10 +403,7 @@ class _MasterDataCrudViewState<T> extends State<MasterDataCrudView<T>> {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => setState(() {
-          _filter = value;
-          _page = 0;
-        }),
+        onTap: () => setState(() => _filter = value),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Text(
@@ -444,15 +439,9 @@ class _MasterDataCrudViewState<T> extends State<MasterDataCrudView<T>> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered();
-    final pageCount = filtered.isEmpty
-        ? 1
-        : (filtered.length + _pageSize - 1) ~/ _pageSize;
-    final page = _page >= pageCount ? pageCount - 1 : _page;
-    final start = page * _pageSize;
-    final pageItems = filtered.skip(start).take(_pageSize).toList();
     final activeCount = widget.items.where(widget.isActive).length;
     final inactiveCount = widget.items.length - activeCount;
-    final hasColumns = pageItems.every(
+    final hasColumns = filtered.every(
       (item) => widget.cells(item).length == widget.columns.length,
     );
 
@@ -551,7 +540,7 @@ class _MasterDataCrudViewState<T> extends State<MasterDataCrudView<T>> {
                         controller: _search,
                         hint: 'Search ${widget.title.toLowerCase()}...',
                         prefixIcon: Icons.search_rounded,
-                        onChanged: (_) => setState(() => _page = 0),
+                        onChanged: (_) => setState(() {}),
                       ),
                     );
                     if (constraints.maxWidth < 640) {
@@ -598,12 +587,13 @@ class _MasterDataCrudViewState<T> extends State<MasterDataCrudView<T>> {
           else
             AppTable(
               minWidth: 780,
+              paginationResetKey: '${_filter.name}:${_search.text.trim()}',
               columns: [
                 ...widget.columns,
                 const AppTableColumn('Actions', flex: 1.35),
               ],
               rows: [
-                for (final item in pageItems)
+                for (final item in filtered)
                   AppTableRow(
                     cells: [
                       ...widget.cells(item),
@@ -650,60 +640,6 @@ class _MasterDataCrudViewState<T> extends State<MasterDataCrudView<T>> {
                   ),
               ],
             ),
-          if (filtered.isNotEmpty) ...[
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Showing ${start + 1}-${start + pageItems.length} of ${filtered.length}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Page ${page + 1} of $pageCount',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    key: ValueKey('master-prev-${widget.id}'),
-                    tooltip: 'Previous page',
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.chevron_left_rounded, size: 20),
-                    onPressed: page > 0
-                        ? () => setState(() => _page = page - 1)
-                        : null,
-                  ),
-                  IconButton(
-                    key: ValueKey('master-next-${widget.id}'),
-                    tooltip: 'Next page',
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.chevron_right_rounded, size: 20),
-                    onPressed: page + 1 < pageCount
-                        ? () => setState(() => _page = page + 1)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
